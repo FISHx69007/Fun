@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="bn">
 <head>
@@ -1192,67 +1193,64 @@
        1. AUTHENTIC 40-SPACE TRADITIONAL BANGLADESHI BOARD DATA
        ============================================================ */
     const SPACES = [
-      { id: 0,  name: 'যাত্রা শুরু', type: 'go', sub: '৳২০০' },
+      { id: 0,  name: 'যাত্রা শুরু', type: 'go', sub: 'শুরু' },
       { id: 1,  name: 'লামা বাজার', type: 'property', color: '#8d5524', price: 60, mortgage: 30, houseCost: 50, rents: [2, 10, 30, 90, 160, 250] },
       { id: 2,  name: 'ভাগ্য পরীক্ষা', type: 'chest' },
       { id: 3,  name: 'মীরা বাজার', type: 'property', color: '#8d5524', price: 60, mortgage: 30, houseCost: 50, rents: [4, 20, 60, 180, 320, 450] },
       { id: 4,  name: 'আয় কর', type: 'tax', amount: 200 },
-      { id: 5,  name: 'সিলেট স্টেশন', shortName: 'সিলেট', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
-      { id: 6,  name: 'আম্বর খানা', type: 'property', color: '#eab308', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
+      { id: 5,  name: 'সিলেট স্টেশন', type: 'station', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 6,  name: 'আম্বর খানা', type: 'property', color: '#0284c7', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
       { id: 7,  name: 'সুযোগ গ্রহণ', type: 'chance' },
-      { id: 8,  name: 'জিন্দা বাজার', type: 'property', color: '#eab308', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
-      { id: 9,  name: 'বন্দর বাজার', type: 'property', color: '#eab308', price: 120, mortgage: 60, houseCost: 50, rents: [8, 40, 100, 300, 450, 600] },
+      { id: 8,  name: 'জিন্দা বাজার', type: 'property', color: '#0284c7', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
+      { id: 9,  name: 'বন্দর বাজার', type: 'property', color: '#0284c7', price: 120, mortgage: 60, houseCost: 50, rents: [8, 40, 100, 300, 450, 600] },
       { id: 10, name: 'জেলখানা', type: 'jail', sub: 'ভিজিটর' },
-
-      { id: 11, name: 'আকুয়া', type: 'property', color: '#f97316', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
-      { id: 12, name: 'বিদ্যুৎ সুবিধা', shortName: 'বিদ্যুৎ', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
-      { id: 13, name: 'নন্দী বাড়ী', type: 'property', color: '#f97316', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
-      { id: 14, name: 'কলেজ রোড', type: 'property', color: '#f97316', price: 160, mortgage: 80, houseCost: 100, rents: [12, 60, 180, 500, 700, 900] },
-      { id: 15, name: 'ময়মনসিংহ স্টেশন', shortName: 'ময়মনসিংহ', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
-      { id: 16, name: 'পন্ডিত পাড়া', type: 'property', color: '#0ea5e9', price: 160, mortgage: 80, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
+      { id: 11, name: 'আকুয়া', type: 'property', color: '#db2777', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
+      { id: 12, name: 'বিদ্যুৎ সুবিধা', shortName: 'বিদ্যুৎ', type: 'utility', price: 150, mortgage: 75 },
+      { id: 13, name: 'নন্দী বাড়ী', type: 'property', color: '#db2777', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
+      { id: 14, name: 'কলেজ রোড', type: 'property', color: '#db2777', price: 160, mortgage: 80, houseCost: 100, rents: [12, 60, 180, 500, 700, 900] },
+      { id: 15, name: 'ময়মনসিংহ স্টেশন', shortName: 'ময়মন স্টেশন', type: 'station', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 16, name: 'পন্ডিত পাড়া', type: 'property', color: '#ea580c', price: 180, mortgage: 90, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
       { id: 17, name: 'ভাগ্য পরীক্ষা', type: 'chest' },
-      { id: 18, name: 'কেওয়াট খালি', shortName: 'কেওয়াটখালি', type: 'property', color: '#0ea5e9', price: 180, mortgage: 90, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
-      { id: 19, name: 'বড় বাজার', type: 'property', color: '#0ea5e9', price: 200, mortgage: 100, houseCost: 100, rents: [16, 80, 220, 600, 800, 1000] },
-      { id: 20, name: 'বিশ্রামাগার', type: 'parking', sub: 'ফ্রি' },
-
-      { id: 21, name: 'বাটালি হিল', type: 'property', color: '#65a30d', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
+      { id: 18, name: 'কেওয়াট খালি', type: 'property', color: '#ea580c', price: 180, mortgage: 90, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
+      { id: 19, name: 'বড় বাজার', type: 'property', color: '#ea580c', price: 200, mortgage: 100, houseCost: 100, rents: [16, 80, 220, 600, 800, 1000] },
+      { id: 20, name: 'বিশ্রামাগার', type: 'parking', sub: 'ফ্রি পার্কিং' },
+      { id: 21, name: 'বাটালি হিল', type: 'property', color: '#dc2626', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
       { id: 22, name: 'সুযোগ গ্রহণ', type: 'chance' },
-      { id: 23, name: 'পাথর ঘাটা', type: 'property', color: '#65a30d', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
-      { id: 24, name: 'মেহেদী বাগ', type: 'property', color: '#65a30d', price: 240, mortgage: 120, houseCost: 150, rents: [20, 100, 300, 750, 925, 1100] },
-      { id: 25, name: 'চট্টগ্রাম স্টেশন', shortName: 'চট্টগ্রাম', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
-      { id: 26, name: 'লাল দিঘীর ময়দান', shortName: 'লাল দিঘী', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
-      { id: 27, name: 'আগ্রাবাদ', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
-      { id: 28, name: 'পানি সুবিধা', shortName: 'পানি', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
-      { id: 29, name: 'কুলশী', type: 'property', color: '#f59e0b', price: 280, mortgage: 140, houseCost: 150, rents: [24, 120, 360, 850, 1025, 1200] },
-      { id: 30, name: 'জেলখানায় যাও', shortName: 'জেলে যাও', type: 'gotojail', sub: 'সরাসরি' },
-
-      { id: 31, name: 'ওয়ারী', type: 'property', color: '#ec4899', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
-      { id: 32, name: 'মতিঝিল', type: 'property', color: '#ec4899', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
+      { id: 23, name: 'পাথর ঘাটা', type: 'property', color: '#dc2626', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
+      { id: 24, name: 'মেহেদী বাগ', type: 'property', color: '#dc2626', price: 240, mortgage: 120, houseCost: 150, rents: [20, 100, 300, 750, 925, 1100] },
+      { id: 25, name: 'চট্টগ্রাম স্টেশন', shortName: 'চট্টগ্রাম', type: 'station', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 26, name: 'লাল দিঘীর ময়দান', shortName: 'লাল দিঘী', type: 'property', color: '#ca8a04', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
+      { id: 27, name: 'আগ্রাবাদ', type: 'property', color: '#ca8a04', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
+      { id: 28, name: 'পানি সুবিধা', shortName: 'পানি', type: 'utility', price: 150, mortgage: 75 },
+      { id: 29, name: 'কুলশী', type: 'property', color: '#ca8a04', price: 280, mortgage: 140, houseCost: 150, rents: [24, 120, 360, 850, 1025, 1200] },
+      { id: 30, name: 'জেলখানায় যাও', shortName: 'জেলে যাও', type: 'gotojail', sub: 'সরাসরি জেল' },
+      { id: 31, name: 'ওয়ারী', type: 'property', color: '#16a34a', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
+      { id: 32, name: 'মতিঝিল', type: 'property', color: '#16a34a', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
       { id: 33, name: 'ভাগ্য পরীক্ষা', type: 'chest' },
-      { id: 34, name: 'ধানমন্ডি', type: 'property', color: '#ec4899', price: 320, mortgage: 160, houseCost: 200, rents: [28, 150, 450, 1000, 1200, 1400] },
-      { id: 35, name: 'ঢাকা স্টেশন', shortName: 'ঢাকা', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 34, name: 'ধানমন্ডি', type: 'property', color: '#16a34a', price: 320, mortgage: 160, houseCost: 200, rents: [28, 150, 450, 1000, 1200, 1400] },
+      { id: 35, name: 'ঢাকা স্টেশন', shortName: 'ঢাকা', type: 'station', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
       { id: 36, name: 'সুযোগ গ্রহণ', type: 'chance' },
-      { id: 37, name: 'বনানী', type: 'property', color: '#15803d', price: 350, mortgage: 175, houseCost: 200, rents: [35, 175, 500, 1100, 1300, 1500] },
+      { id: 37, name: 'বনানী', type: 'property', color: '#1d4ed8', price: 350, mortgage: 175, houseCost: 200, rents: [35, 175, 500, 1100, 1300, 1500] },
       { id: 38, name: 'কর পরিশোধ', shortName: 'কর', type: 'tax', amount: 100 },
-      { id: 39, name: 'গুলশান', type: 'property', color: '#15803d', price: 400, mortgage: 200, houseCost: 200, rents: [50, 200, 600, 1400, 1700, 2000] }
+      { id: 39, name: 'গুলশান', type: 'property', color: '#1d4ed8', price: 400, mortgage: 200, houseCost: 200, rents: [50, 200, 600, 1400, 1700, 2000] }
     ];
 
     /* Authentic 15-Card সুযোগ গ্রহণ (Chance) Deck */
     const CHANCE_CARDS = [
       { id: 1,  text: 'তিন ঘর পিছনে যেতে হবে।', action: 'moveBack', value: 3 },
       { id: 2,  text: 'গুলশান ঘরে যেতে হবে।', action: 'moveTo', target: 39, passGo: false },
-      { id: 3,  text: 'আকুয়া ঘরে যেতে হবে। যদি “যাত্রা শুরু” অতিক্রম করে তবে ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'moveTo', target: 11, passGo: true },
+      { id: 3,  text: 'আকুয়া ঘরে যেতে হবে। “যাত্রা শুরু” অতিক্রম করলেও ব্যাংক হতে ২০০/- টাকা পাবে না।', action: 'moveTo', target: 11, passGo: false },
       { id: 5,  text: 'বাড়ির সামনে রাস্তা ঠিক করার জন্য কর ধার্য করা হল। প্রত্যেক বাড়ির জন্য ৪০/- টাকা, প্রত্যেক হোটেলের জন্য ১১৫/- টাকা ব্যাংকে দিতে হবে।', action: 'repairs', house: 40, hotel: 115 },
       { id: 6,  text: 'বাড়ি এবং হোটেল সংস্কারের জন্য ব্যাংকে দিতে হবে। প্রত্যেক বাড়ির জন্য ২০/- টাকা, প্রত্যেক হোটেলের জন্য ১০০/- টাকা।', action: 'repairs', house: 20, hotel: 100 },
       { id: 7,  text: 'বাড়ির তৈরির জন্য ব্যাংক হতে ১৫০/- টাকা ঋণ পাবে।', action: 'receiveBank', amount: 150 },
-      { id: 8,  text: 'ময়মনসিংহ স্টেশন ঘরে যেতে হবে। যদি “যাত্রা শুরু” অতিক্রম করে তবে ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'moveTo', target: 15, passGo: true },
+      { id: 8,  text: 'ময়মনসিংহ স্টেশন ঘরে যেতে হবে। “যাত্রা শুরু” অতিক্রম করলেও ব্যাংক হতে ২০০/- টাকা পাবে না।', action: 'moveTo', target: 15, passGo: false },
       { id: 9,  text: 'ব্যাংক লভ্যাংশ হিসাবে ৫০/- টাকা দিবে।', action: 'receiveBank', amount: 50 },
       { id: 10, text: 'ব্যাংক কে স্কুল ফিস দিতে হবে ১৫০/- টাকা।', action: 'payBank', amount: 150 },
       { id: 11, text: 'মদ্য পানের জন্য ব্যাংকে ২০/- টাকা জরিমানা দিতে হবে।', action: 'payBank', amount: 20 },
       { id: 12, text: 'গাড়ি জোরে চালানোর জন্য ব্যাংকে ১৫/- টাকা জরিমানা দিতে হবে।', action: 'payBank', amount: 15 },
       { id: 13, text: 'বিতর্ক প্রতিযোগিতায় জয়ী হওয়ার জন্য ব্যাংক হতে ১০০/- টাকা পাবে।', action: 'receiveBank', amount: 100 },
-      { id: 14, text: 'মেহেদী বাগ ঘরে যেতে হবে। যদি “যাত্রা শুরু” অতিক্রম করে তবে ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'moveTo', target: 24, passGo: true },
-      { id: 15, text: '“যাত্রা শুরু” তে যাও (২০০/- টাকা পাবে)।', action: 'moveTo', target: 0, passGo: true },
+      { id: 14, text: 'মেহেদী বাগ ঘরে যেতে হবে। “যাত্রা শুরু” অতিক্রম করলেও ব্যাংক হতে ২০০/- টাকা পাবে না।', action: 'moveTo', target: 24, passGo: false },
+      { id: 15, text: '“যাত্রা শুরু” ঘরে যেতে হবে। কিন্তু ব্যাংক হতে ২০০/- টাকা পাবে না।', action: 'moveTo', target: 0, passGo: false },
       { id: 16, text: 'জেলখানায় যেতে হবে। “যাত্রা শুরু” অতিক্রম করতে পারবে না, ব্যাংক থেকে ২০০/- টাকা সংগ্রহ করা যাবে না।', action: 'goToJail' }
     ];
 
@@ -1921,10 +1919,6 @@
         }
         if (stepForward) {
           p.pos = (p.pos + 1) % 40;
-          if (p.pos === 0) {
-            transferBankToPlayer(playerId, 200, 'যাত্রা শুরু অতিক্রম');
-            showToast(`🎉 ${p.name} যাত্রা শুরু অতিক্রম করে ৳২০০ পেলেন!`);
-          }
         } else {
           p.pos = (p.pos + 39) % 40;
         }
@@ -1936,13 +1930,17 @@
 
     function movePlayerToTarget(playerId, targetId, passGo) {
       const p = state.players[playerId];
-      if (passGo && targetId <= p.pos) {
-        transferBankToPlayer(playerId, 200, 'যাত্রা শুরু অতিক্রম');
-        showToast(`🎉 ${p.name} যাত্রা শুরু অতিক্রম করে ৳২০০ পেলেন!`);
-      }
+      const sp = SPACES[targetId];
       p.pos = targetId;
       saveState();
       renderAll();
+      if (targetId === 0) {
+        logHistory(`📍 ${p.name} সুযোগ গ্রহণ কার্ডে “যাত্রা শুরু” ঘরে গেছেন (৳২০০ পাবেন না)`);
+        saveState();
+        showToast(`📍 ${p.name} “যাত্রা শুরু” ঘরে গেছেন — কোনো ৳২০০ যোগ হয়নি`);
+      } else {
+        showToast(`📍 ${p.name} ${sp.name} ঘরে গেছেন`);
+      }
       handleLanding(playerId);
     }
 
@@ -2920,6 +2918,10 @@
 
     function saveSettings() {
       state.activePlayerCount = Number(document.getElementById('setPlayerCount').value);
+      state.players.forEach((p, i) => {
+        const inp = document.getElementById(`setName-${i}`);
+        if (inp && inp.value.trim()) p.name = inp.value.trim();
+      });
       if (state.currentTurn >= state.activePlayerCount || state.players[state.currentTurn].eliminated) {
         const alive = getActiveSurvivors();
         state.currentTurn = alive.length > 0 ? alive[0].id : 0;
@@ -2983,3 +2985,4 @@
   </script>
 </body>
 </html>
+```
