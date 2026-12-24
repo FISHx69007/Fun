@@ -1,0 +1,17 @@
+{
+  "name": "dhoni-hobar-mojar-khela",
+  "version": "1.0.0",
+  "description": "ধনী হবার মজার খেলা - Traditional Bangladeshi Board Game",
+  "private": true,
+  "scripts": {
+    "cap:add": "npx cap add android",
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
