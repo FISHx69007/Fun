@@ -160,6 +160,21 @@
       opacity: 0.45;
     }
 
+    .player-card.eliminated {
+      opacity: 0.55;
+      border-color: #7f1d1d;
+      background: #1a1215;
+    }
+
+    .out-badge {
+      background: #dc2626;
+      color: #fff;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
     .p-row-top {
       display: flex;
       align-items: center;
@@ -1276,10 +1291,10 @@
         lastDice: [1, 1],
         soundEnabled: true,
         players: [
-          { id: 0, name: 'খেলোয়াড় ১', short: '১', color: '#ef4444', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
-          { id: 1, name: 'খেলোয়াড় ২', short: '২', color: '#3b82f6', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
-          { id: 2, name: 'খেলোয়াড় ৩', short: '৩', color: '#22c55e', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
-          { id: 3, name: 'খেলোয়াড় ৪', short: '৪', color: '#eab308', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 }
+          { id: 0, name: 'খেলোয়াড় ১', short: '১', color: '#ef4444', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0, eliminated: false },
+          { id: 1, name: 'খেলোয়াড় ২', short: '২', color: '#3b82f6', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0, eliminated: false },
+          { id: 2, name: 'খেলোয়াড় ৩', short: '৩', color: '#22c55e', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0, eliminated: false },
+          { id: 3, name: 'খেলোয়াড় ৪', short: '৪', color: '#eab308', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0, eliminated: false }
         ],
         propertyState: {},
         history: []
@@ -1307,6 +1322,7 @@
         }
         merged.players.forEach(p => {
           if (typeof p.savedCapital !== 'number') p.savedCapital = Math.max(1500, p.money || 1500);
+          p.eliminated = Boolean(p.eliminated);
         });
         Object.keys(merged.propertyState).forEach(k => {
           const ps = merged.propertyState[k];
@@ -1572,18 +1588,18 @@
         const ownedCount = ownedProps.length;
         const totalHotels = ownedProps.reduce((sum, ps) => sum + (ps.hotels || 0), 0);
         const card = document.createElement('div');
-        card.className = `player-card ${idx === state.currentTurn ? 'active' : ''} ${!isActiveCount ? 'disabled' : ''}`;
+        card.className = `player-card ${idx === state.currentTurn && !p.eliminated ? 'active' : ''} ${!isActiveCount ? 'disabled' : ''} ${p.eliminated ? 'eliminated' : ''}`;
         card.innerHTML = `
           <div class="p-row-top">
             <div class="p-identity">
               <span class="p-dot" style="background:${p.color}"></span>
-              <span class="p-name">${p.name}${p.inJail ? ' ⛓️' : ''}</span>
+              <span class="p-name">${p.name}${p.inJail && !p.eliminated ? ' ⛓️' : ''}</span>
             </div>
             <button class="p-money-btn" onclick="openMoneyModal(${idx})">+/-</button>
           </div>
           <div class="p-row-bottom">
-            <span class="p-money">${fmtMoney(p.money)}</span>
-            <span class="p-meta">🃏${toBn(ownedCount)}${totalHotels > 0 ? ' 🏨' + toBn(totalHotels) : ''}${p.jailPass > 0 ? ' 🎫' + toBn(p.jailPass) : ''}</span>
+            <span class="p-money" style="${p.eliminated ? 'color:#f87171;' : ''}">${fmtMoney(p.money)}</span>
+            <span class="p-meta">${p.eliminated ? '<span class="out-badge">❌ আউট</span>' : `🃏${toBn(ownedCount)}${totalHotels > 0 ? ' 🏨' + toBn(totalHotels) : ''}${p.jailPass > 0 ? ' 🎫' + toBn(p.jailPass) : ''}`}</span>
           </div>
         `;
         hud.appendChild(card);
@@ -1629,6 +1645,7 @@
 
       for (let i = 0; i < state.activePlayerCount; i++) {
         const p = state.players[i];
+        if (p.eliminated) continue;
         const tw = document.getElementById(`tokens-${p.pos}`);
         if (!tw) continue;
         const tok = document.createElement('div');
@@ -1642,10 +1659,25 @@
     function renderDiceBar() {
       document.getElementById('die1').innerHTML = renderDieSVG(state.lastDice[0]);
       document.getElementById('die2').innerHTML = renderDieSVG(state.lastDice[1]);
+      const alive = getActiveSurvivors();
+      const rollBtn = document.getElementById('rollBtn');
+      const nextBtn = document.getElementById('nextTurnBtn');
+
+      if (alive.length <= 1) {
+        rollBtn.disabled = true;
+        nextBtn.disabled = true;
+        const winner = alive[0];
+        document.getElementById('turnStatus').innerHTML = `
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🏆 বিজয়ী: <b style="color:${winner ? winner.color : '#fde047'}">${winner ? winner.name : 'কেউ নেই'}</b></span>
+          <button class="saved-badge" style="padding:2px 8px;font-size:10px;cursor:pointer;" onclick="newBoardKeepMoney()">🔄 নতুন ম্যাচ</button>
+        `;
+        return;
+      }
+
       const cur = state.players[state.currentTurn];
       const sp = SPACES[cur.pos];
-      const rollBtn = document.getElementById('rollBtn');
-      rollBtn.disabled = isAnimating || state.hasRolled;
+      rollBtn.disabled = isAnimating || state.hasRolled || cur.eliminated;
+      nextBtn.disabled = isAnimating;
       document.getElementById('turnStatus').innerHTML = `
         <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b style="color:${cur.color}">●</b> ${cur.name}-এর চাল • <b>${sp.name}</b></span>
         <span class="saved-badge" style="padding:2px 7px;font-size:10px;">✓ স্থায়ী সেভ</span>
@@ -1653,8 +1685,97 @@
     }
 
     /* ============================================================
-       5. CORE MONEY & BANK TRANSFER FUNCTIONS
+       5. CORE MONEY, BANK TRANSFER & AUTO-OUT (৳0 BANKRUPTCY)
        ============================================================ */
+    function getActiveSurvivors() {
+      const list = [];
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        if (!state.players[i].eliminated) list.push(state.players[i]);
+      }
+      return list;
+    }
+
+    function advanceToNextAliveTurn() {
+      for (let step = 1; step <= state.activePlayerCount; step++) {
+        const nextIdx = (state.currentTurn + step) % state.activePlayerCount;
+        if (!state.players[nextIdx].eliminated) {
+          state.currentTurn = nextIdx;
+          state.hasRolled = false;
+          state.consecutiveDoubles = 0;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function checkBankruptcy(playerId) {
+      const p = state.players[playerId];
+      if (!p || playerId >= state.activePlayerCount || p.eliminated || p.money > 0) return false;
+
+      p.money = 0;
+      p.eliminated = true;
+      p.inJail = false;
+      p.jailTurns = 0;
+      p.jailPass = 0;
+
+      // Return all owned cards back to the Bank automatically
+      const returnedCards = [];
+      SPACES.forEach(sp => {
+        const ps = state.propertyState[sp.id];
+        if (ps && ps.owner === playerId) {
+          ps.owner = null;
+          ps.houses = 0;
+          ps.hotels = 0;
+          ps.mortgaged = false;
+          returnedCards.push(sp.name);
+        }
+      });
+
+      const cardsSummary = returnedCards.length > 0
+        ? `${toBn(returnedCards.length)}টি কার্ড ব্যাংকে ফিরে গেছে`
+        : 'কোনো কার্ড ছিল না';
+      logHistory(`❌ ${p.name}-এর টাকা ৳০ হওয়ায় গেম থেকে আউট হয়েছেন (${cardsSummary})`);
+      playTone('alert');
+
+      if (state.currentTurn === playerId) {
+        advanceToNextAliveTurn();
+      }
+
+      saveState();
+      renderAll();
+
+      const alive = getActiveSurvivors();
+      if (alive.length === 1) {
+        const winner = alive[0];
+        logHistory(`🏆 ${winner.name} গেমটিতে বিজয়ী হয়েছেন!`);
+        saveState();
+        renderAll();
+        openModal('🏆 গেম শেষ — বিজয়ী!', `
+          <div class="info-box" style="text-align:center;border-color:#f59e0b;">
+            <div style="font-size:40px;margin-bottom:6px;">🏆</div>
+            <div style="font-size:13px;color:#fca5a5;margin-bottom:8px;"><b>${p.name}</b>-এর টাকা ৳০ হওয়ায় তিনি আউট হয়েছেন এবং তাঁর সব কার্ড ব্যাংকে ফিরে গেছে।</div>
+            <div style="font-size:20px;font-weight:900;color:${winner.color};margin:6px 0;">${winner.name} বিজয়ী!</div>
+            <div style="font-size:14px;color:#4ade80;font-weight:800;">মোট টাকা: ${fmtMoney(winner.money)}</div>
+          </div>
+          <button class="btn btn-amber" onclick="newBoardKeepMoney()">🔄 নতুন ম্যাচ শুরু করুন</button>
+        `);
+      } else {
+        openModal('❌ খেলোয়াড় আউট!', `
+          <div class="info-box" style="text-align:center;border-color:#dc2626;">
+            <div style="font-size:36px;margin-bottom:6px;">🚫</div>
+            <div style="font-size:18px;font-weight:900;color:${p.color};margin-bottom:6px;">${p.name} গেম থেকে আউট!</div>
+            <p style="margin:0 0 8px;color:#fca5a5;font-size:13px;">টাকা সম্পূর্ণ <b>৳০</b> হয়ে যাওয়ায় তিনি অটোমেটিক গেম ছেড়ে বিদায় নিয়েছেন।</p>
+            <div style="background:#1e293b;border-radius:8px;padding:8px;font-size:12px;color:#fde047;">
+              🏦 <b>ব্যাংকে ফেরত কার্ড (${toBn(returnedCards.length)}টি):</b><br/>
+              ${returnedCards.length > 0 ? returnedCards.join(', ') : 'কোনো কার্ড ছিল না'}
+            </div>
+          </div>
+          <button class="btn btn-blue" onclick="closeModal()">✓ ঠিক আছে</button>
+        `);
+      }
+      return true;
+    }
+
     function transferBankToPlayer(playerId, amount, reason) {
       const amt = Math.max(0, Math.round(amount));
       if (amt <= 0) return;
@@ -1668,24 +1789,28 @@
 
     function transferPlayerToBank(playerId, amount, reason) {
       const amt = Math.max(0, Math.round(amount));
-      if (amt <= 0) return;
+      if (amt <= 0) return false;
+      const actualPaid = Math.min(state.players[playerId].money, amt);
       state.players[playerId].money = Math.max(0, state.players[playerId].money - amt);
-      state.bankBalance += amt;
-      logHistory(`${state.players[playerId].name} → 🏦 ব্যাংক: ${fmtMoney(amt)} (${reason})`);
+      state.bankBalance += actualPaid;
+      logHistory(`${state.players[playerId].name} → 🏦 ব্যাংক: ${fmtMoney(actualPaid)} (${reason})`);
       playTone('coin');
       saveState();
       renderAll();
+      return checkBankruptcy(playerId);
     }
 
     function transferPlayerToPlayer(fromId, toId, amount, reason) {
       const amt = Math.max(0, Math.round(amount));
-      if (amt <= 0 || fromId === toId) return;
+      if (amt <= 0 || fromId === toId) return false;
+      const actualPaid = Math.min(state.players[fromId].money, amt);
       state.players[fromId].money = Math.max(0, state.players[fromId].money - amt);
-      state.players[toId].money += amt;
-      logHistory(`💸 ${state.players[fromId].name} → ${state.players[toId].name}: ${fmtMoney(amt)} (${reason})`);
+      state.players[toId].money += actualPaid;
+      logHistory(`💸 ${state.players[fromId].name} → ${state.players[toId].name}: ${fmtMoney(actualPaid)} (${reason})`);
       playTone('coin');
       saveState();
       renderAll();
+      return checkBankruptcy(fromId);
     }
 
     /* ============================================================
@@ -1693,6 +1818,15 @@
        ============================================================ */
     function rollDice() {
       if (isAnimating || state.hasRolled) return;
+      if (getActiveSurvivors().length <= 1) {
+        showToast('🏆 গেম শেষ! নতুন ম্যাচ শুরু করুন।');
+        return;
+      }
+      if (state.players[state.currentTurn].eliminated) {
+        advanceToNextAliveTurn();
+        saveState();
+        renderAll();
+      }
       const p = state.players[state.currentTurn];
 
       if (p.inJail) {
@@ -1827,9 +1961,11 @@
 
     function nextTurn() {
       if (isAnimating) return;
-      state.currentTurn = (state.currentTurn + 1) % state.activePlayerCount;
-      state.hasRolled = false;
-      state.consecutiveDoubles = 0;
+      if (getActiveSurvivors().length <= 1) {
+        showToast('🏆 গেম শেষ! নতুন ম্যাচ শুরু করুন।');
+        return;
+      }
+      advanceToNextAliveTurn();
       saveState();
       renderAll();
       showToast(`👉 এখন ${state.players[state.currentTurn].name}-এর চাল`);
@@ -1874,7 +2010,7 @@
             <p style="margin:0 0 8px;"><b>${p.name}</b> ${sp.name} ঘরে পড়েছেন।</p>
             <p style="margin:0;font-size:16px;color:#fca5a5;">ব্যাংকে দিতে হবে: <b>${fmtMoney(sp.amount)}</b></p>
           </div>
-          <button class="btn btn-red" onclick="transferPlayerToBank(${playerId}, ${sp.amount}, '${sp.name}'); closeModal(); showToast('ব্যাংকে ${fmtMoney(sp.amount)} কর পরিশোধ হয়েছে');">ব্যাংকে ${fmtMoney(sp.amount)} দিন</button>
+          <button class="btn btn-red" onclick="payTaxFromModal(${playerId}, ${sp.amount}, '${sp.name}')">ব্যাংকে ${fmtMoney(sp.amount)} দিন</button>
         `);
         return;
       }
@@ -1900,10 +2036,22 @@
               <p style="margin:6px 0;">এই জমির মালিক: <b style="color:${owner.color}">${owner.name}</b></p>
               <p style="margin:6px 0;font-size:18px;color:#4ade80;">ভাড়া: <b>${fmtMoney(rent)}</b></p>
             </div>
-            <button class="btn btn-green" onclick="transferPlayerToPlayer(${playerId}, ${ps.owner}, ${rent}, '${sp.name} ভাড়া'); closeModal(); showToast('${owner.name}-কে ${fmtMoney(rent)} ভাড়া দেওয়া হয়েছে');">💸 ${owner.name}-কে ভাড়া দিন (${fmtMoney(rent)})</button>
+            <button class="btn btn-green" onclick="payRentFromModal(${playerId}, ${ps.owner}, ${rent}, '${sp.name}')">💸 ${owner.name}-কে ভাড়া দিন (${fmtMoney(rent)})</button>
           `);
         }
       }
+    }
+
+    function payTaxFromModal(playerId, amount, label) {
+      closeModal();
+      const wentOut = transferPlayerToBank(playerId, amount, label);
+      if (!wentOut) showToast(`ব্যাংকে ${fmtMoney(amount)} কর পরিশোধ হয়েছে`);
+    }
+
+    function payRentFromModal(playerId, ownerId, rent, spaceName) {
+      closeModal();
+      const wentOut = transferPlayerToPlayer(playerId, ownerId, rent, `${spaceName} ভাড়া`);
+      if (!wentOut) showToast(`${state.players[ownerId].name}-কে ${fmtMoney(rent)} ভাড়া দেওয়া হয়েছে`);
     }
 
     function openJailModal(playerId) {
@@ -1922,13 +2070,15 @@
     function payJailFine(playerId) {
       const p = state.players[playerId];
       if (p.money < 50) { showToast('⚠️ পর্যাপ্ত টাকা নেই!'); return; }
-      transferPlayerToBank(playerId, 50, 'জেল মুক্তি জরিমানা');
+      closeModal();
       p.inJail = false;
       p.jailTurns = 0;
-      saveState();
-      renderAll();
-      closeModal();
-      showToast(`🔓 ${p.name} ৳৫০ দিয়ে জেল থেকে মুক্ত হলেন!`);
+      const wentOut = transferPlayerToBank(playerId, 50, 'জেল মুক্তি জরিমানা');
+      if (!wentOut) {
+        saveState();
+        renderAll();
+        showToast(`🔓 ${p.name} ৳৫০ দিয়ে জেল থেকে মুক্ত হলেন!`);
+      }
     }
 
     function useJailPass(playerId) {
@@ -2019,7 +2169,9 @@
           break;
         case 'collectEach':
           for (let i = 0; i < state.activePlayerCount; i++) {
-            if (i !== playerId) transferPlayerToPlayer(i, playerId, card.amount, 'জন্মদিন উপহার');
+            if (i !== playerId && !state.players[i].eliminated) {
+              transferPlayerToPlayer(i, playerId, card.amount, 'জন্মদিন উপহার');
+            }
           }
           showToast(`🎂 ${p.name} সবার কাছ থেকে ${fmtMoney(card.amount)} করে পেলেন!`);
           break;
@@ -2151,21 +2303,27 @@
         return;
       }
       const buyer = state.players[buyerId];
+      if (buyer.eliminated) {
+        showToast('⚠️ আউট হওয়া খেলোয়াড় কার্ড কিনতে পারবেন না!');
+        return;
+      }
       if (buyer.money < sp.price) {
         showToast(`⚠️ ${buyer.name}-এর কাছে পর্যাপ্ত টাকা নেই!`);
         playTone('alert');
         return;
       }
-      transferPlayerToBank(buyerId, sp.price, `${sp.name} কার্ড ক্রয়`);
       ps.owner = buyerId;
       ps.houses = 0;
       ps.hotels = 0;
       ps.mortgaged = false;
-      saveState();
-      renderAll();
-      showToast(`🎉 ${buyer.name} "${sp.name}" কার্ডটি কিনেছেন!`);
       if (closeAfter) closeModal();
-      else openCardStoreModal();
+      const wentOut = transferPlayerToBank(buyerId, sp.price, `${sp.name} কার্ড ক্রয়`);
+      if (!wentOut) {
+        saveState();
+        renderAll();
+        showToast(`🎉 ${buyer.name} "${sp.name}" কার্ডটি কিনেছেন!`);
+        if (!closeAfter) openCardStoreModal();
+      }
     }
 
     /* ============================================================
@@ -2217,27 +2375,45 @@
       if (!val || val <= 0) { showToast('⚠️ সঠিক পরিমাণ লিখুন'); return; }
       const p = state.players[playerId];
       if (sign > 0) {
+        const wasOut = p.eliminated;
         p.money += val;
         if (p.money > p.savedCapital) p.savedCapital = p.money;
-        logHistory(`💰 ${p.name}-এর টাকা +${fmtMoney(val)} বাড়ানো হয়েছে (স্থায়ী সেভ)`);
+        if (wasOut && p.money > 0) {
+          p.eliminated = false;
+          logHistory(`♻️ ${p.name} +${fmtMoney(val)} পেয়ে পুনরায় খেলায় ফিরেছেন`);
+          showToast(`♻️ ${p.name} পুনরায় খেলায় ফিরে এসেছেন!`);
+        } else {
+          logHistory(`💰 ${p.name}-এর টাকা +${fmtMoney(val)} বাড়ানো হয়েছে (স্থায়ী সেভ)`);
+          showToast(`✓ ${p.name}-এর টাকা ${fmtMoney(val)} বেড়ে স্থায়ীভাবে সেভ হয়েছে!`);
+        }
         playTone('coin');
-        showToast(`✓ ${p.name}-এর টাকা ${fmtMoney(val)} বেড়ে স্থায়ীভাবে সেভ হয়েছে!`);
+        saveState();
+        renderAll();
+        openMoneyModal(playerId);
       } else {
         p.money = Math.max(0, p.money - val);
         logHistory(`💰 ${p.name}-এর টাকা -${fmtMoney(val)} কমানো হয়েছে`);
-        showToast(`${p.name}-এর টাকা ${fmtMoney(val)} কমানো হয়েছে`);
+        saveState();
+        renderAll();
+        const wentOut = checkBankruptcy(playerId);
+        if (!wentOut) {
+          showToast(`${p.name}-এর টাকা ${fmtMoney(val)} কমানো হয়েছে`);
+          openMoneyModal(playerId);
+        }
       }
-      saveState();
-      renderAll();
-      openMoneyModal(playerId);
     }
 
     /* ============================================================
        10. DOCK 2: BANK VAULT & AUTO-SYNC TRANSFERS
        ============================================================ */
     function openBankModal(selectedId = state.currentTurn) {
+      const alive = getActiveSurvivors();
+      if (alive.length > 0 && (!state.players[selectedId] || state.players[selectedId].eliminated)) {
+        selectedId = alive[0].id;
+      }
       let playerOpts = '';
       for (let i = 0; i < state.activePlayerCount; i++) {
+        if (state.players[i].eliminated) continue;
         playerOpts += `<option value="${i}" ${i === selectedId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
       }
 
@@ -2284,14 +2460,17 @@
 
       if (dir === 'toBank') {
         if (p.money < amt) { showToast(`⚠️ ${p.name}-এর কাছে পর্যাপ্ত টাকা নেই!`); return; }
-        transferPlayerToBank(pid, amt, 'ব্যাংকে জমা');
-        showToast(`✓ ${p.name} ব্যাংকে ${fmtMoney(amt)} জমা দিয়েছেন (ব্যাংক বেড়েছে)`);
+        const wentOut = transferPlayerToBank(pid, amt, 'ব্যাংকে জমা');
+        if (!wentOut) {
+          showToast(`✓ ${p.name} ব্যাংকে ${fmtMoney(amt)} জমা দিয়েছেন (ব্যাংক বেড়েছে)`);
+          openBankModal(pid);
+        }
       } else {
         if (state.bankBalance < amt) { showToast('⚠️ ব্যাংকে পর্যাপ্ত টাকা নেই!'); return; }
         transferBankToPlayer(pid, amt, 'ব্যাংক থেকে গ্রহণ');
         showToast(`✓ ব্যাংক ${p.name}-কে ${fmtMoney(amt)} দিয়েছে (ব্যাংক কমেছে)`);
+        openBankModal(pid);
       }
-      openBankModal(pid);
     }
 
     function adjustBankManual(sign) {
@@ -2317,7 +2496,10 @@
        11. DOCK 3: CARD BUYING STORE (ALL 28 DEEDS)
        ============================================================ */
     function openCardStoreModal() {
-      if (storeBuyerId >= state.activePlayerCount) storeBuyerId = state.currentTurn;
+      const alive = getActiveSurvivors();
+      if (alive.length > 0 && (storeBuyerId >= state.activePlayerCount || state.players[storeBuyerId].eliminated)) {
+        storeBuyerId = alive[0].id;
+      }
       const buyableSpaces = SPACES.filter(s => s.type === 'property' || s.type === 'station' || s.type === 'utility');
 
       const filtered = buyableSpaces.filter(sp => {
@@ -2329,6 +2511,7 @@
 
       let buyerOpts = '';
       for (let i = 0; i < state.activePlayerCount; i++) {
+        if (state.players[i].eliminated) continue;
         buyerOpts += `<option value="${i}" ${i === storeBuyerId ? 'selected' : ''}>ক্রেতা: ${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
       }
 
@@ -2363,8 +2546,13 @@
        12. DOCK 4: UNLIMITED HOTEL & HOUSE STORE
        ============================================================ */
     function openHotelStoreModal(selectedId = state.currentTurn) {
+      const alive = getActiveSurvivors();
+      if (alive.length > 0 && (!state.players[selectedId] || state.players[selectedId].eliminated)) {
+        selectedId = alive[0].id;
+      }
       let playerOpts = '';
       for (let i = 0; i < state.activePlayerCount; i++) {
+        if (state.players[i].eliminated) continue;
         playerOpts += `<option value="${i}" ${i === selectedId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
       }
 
@@ -2443,12 +2631,14 @@
         return;
       }
 
-      transferPlayerToBank(playerId, totalCost, `${sp.name}-এ ${toBn(qty)}টি হোটেল ক্রয়`);
       ps.hotels += qty;
-      saveState();
-      renderAll();
-      showToast(`🏨 ${sp.name}-এ ${toBn(qty)}টি হোটেল বসানো হয়েছে! (মোট: ${toBn(ps.hotels)}টি)`);
-      openHotelStoreModal(playerId);
+      const wentOut = transferPlayerToBank(playerId, totalCost, `${sp.name}-এ ${toBn(qty)}টি হোটেল ক্রয়`);
+      if (!wentOut) {
+        saveState();
+        renderAll();
+        showToast(`🏨 ${sp.name}-এ ${toBn(qty)}টি হোটেল বসানো হয়েছে! (মোট: ${toBn(ps.hotels)}টি)`);
+        openHotelStoreModal(playerId);
+      }
     }
 
     function buyHouse(spaceId, playerId) {
@@ -2458,12 +2648,14 @@
       if (ps.owner !== playerId || ps.mortgaged) return;
       if (p.money < sp.houseCost) { showToast('⚠️ পর্যাপ্ত টাকা নেই!'); playTone('alert'); return; }
 
-      transferPlayerToBank(playerId, sp.houseCost, `${sp.name}-এ বাড়ি তৈরি`);
       ps.houses++;
-      saveState();
-      renderAll();
-      showToast(`🏠 ${sp.name}-এ বাড়ি বসানো হয়েছে!`);
-      openHotelStoreModal(playerId);
+      const wentOut = transferPlayerToBank(playerId, sp.houseCost, `${sp.name}-এ বাড়ি তৈরি`);
+      if (!wentOut) {
+        saveState();
+        renderAll();
+        showToast(`🏠 ${sp.name}-এ বাড়ি বসানো হয়েছে!`);
+        openHotelStoreModal(playerId);
+      }
     }
 
     function sellHotel(spaceId, playerId) {
@@ -2494,13 +2686,18 @@
        13. DOCK 5: SEND MONEY (PLAYER TO PLAYER)
        ============================================================ */
     function openSendMoneyModal() {
-      const fromDefault = state.currentTurn;
-      const toDefault = (fromDefault + 1) % state.activePlayerCount;
-      let optsFrom = '', optsTo = '';
-      for (let i = 0; i < state.activePlayerCount; i++) {
-        optsFrom += `<option value="${i}" ${i === fromDefault ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
-        optsTo += `<option value="${i}" ${i === toDefault ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      const alive = getActiveSurvivors();
+      if (alive.length < 2) {
+        showToast('⚠️ টাকা পাঠানোর জন্য অন্তত ২ জন সক্রিয় খেলোয়াড় থাকতে হবে');
+        return;
       }
+      const fromDefault = !state.players[state.currentTurn].eliminated ? state.currentTurn : alive[0].id;
+      const toDefault = (alive.find(p => p.id !== fromDefault) || alive[0]).id;
+      let optsFrom = '', optsTo = '';
+      alive.forEach(p => {
+        optsFrom += `<option value="${p.id}" ${p.id === fromDefault ? 'selected' : ''}>${p.name} (${fmtMoney(p.money)})</option>`;
+        optsTo += `<option value="${p.id}" ${p.id === toDefault ? 'selected' : ''}>${p.name} (${fmtMoney(p.money)})</option>`;
+      });
 
       openModal('💸 টাকা পাঠান', `
         <div class="field-group">
@@ -2536,17 +2733,22 @@
       if (!amt || amt <= 0) { showToast('⚠️ সঠিক পরিমাণ লিখুন'); return; }
       if (state.players[fromId].money < amt) { showToast('⚠️ প্রেরকের কাছে পর্যাপ্ত টাকা নেই!'); return; }
 
-      transferPlayerToPlayer(fromId, toId, amt, note);
       closeModal();
-      showToast(`✓ ${state.players[fromId].name} → ${state.players[toId].name} (${fmtMoney(amt)}) পাঠানো হয়েছে!`);
+      const wentOut = transferPlayerToPlayer(fromId, toId, amt, note);
+      if (!wentOut) showToast(`✓ ${state.players[fromId].name} → ${state.players[toId].name} (${fmtMoney(amt)}) পাঠানো হয়েছে!`);
     }
 
     /* ============================================================
        14. DOCK 6: CARD SELL (BANK / OTHER PLAYER) & MORTGAGE
        ============================================================ */
     function openSellCardModal(sellerId = state.currentTurn) {
+      const alive = getActiveSurvivors();
+      if (alive.length > 0 && (!state.players[sellerId] || state.players[sellerId].eliminated)) {
+        sellerId = alive[0].id;
+      }
       let sellerOpts = '';
       for (let i = 0; i < state.activePlayerCount; i++) {
+        if (state.players[i].eliminated) continue;
         sellerOpts += `<option value="${i}" ${i === sellerId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
       }
 
@@ -2558,7 +2760,9 @@
             const ps = getPropState(sp.id);
             let buyerOpts = '';
             for (let i = 0; i < state.activePlayerCount; i++) {
-              if (i !== sellerId) buyerOpts += `<option value="${i}">${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+              if (i !== sellerId && !state.players[i].eliminated) {
+                buyerOpts += `<option value="${i}">${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+              }
             }
             return `
               <div class="item-card">
@@ -2622,12 +2826,14 @@
       if (!price || price <= 0) { showToast('⚠️ সঠিক দাম লিখুন'); return; }
       if (state.players[buyerId].money < price) { showToast(`⚠️ ${state.players[buyerId].name}-এর কাছে পর্যাপ্ত টাকা নেই!`); return; }
 
-      transferPlayerToPlayer(buyerId, sellerId, price, `${sp.name} কার্ড কেনাবেচা`);
       ps.owner = buyerId;
-      saveState();
-      renderAll();
-      showToast(`✓ "${sp.name}" ${state.players[buyerId].name}-এর কাছে ${fmtMoney(price)}-এ বিক্রি হয়েছে!`);
-      openSellCardModal(sellerId);
+      const wentOut = transferPlayerToPlayer(buyerId, sellerId, price, `${sp.name} কার্ড কেনাবেচা`);
+      if (!wentOut) {
+        saveState();
+        renderAll();
+        showToast(`✓ "${sp.name}" ${state.players[buyerId].name}-এর কাছে ${fmtMoney(price)}-এ বিক্রি হয়েছে!`);
+        openSellCardModal(sellerId);
+      }
     }
 
     function toggleMortgage(spaceId, ownerId) {
@@ -2641,16 +2847,21 @@
         ps.mortgaged = true;
         transferBankToPlayer(ownerId, sp.mortgage, `${sp.name} বন্ধক`);
         showToast(`🔒 "${sp.name}" বন্ধক দিয়ে ${fmtMoney(sp.mortgage)} নেওয়া হয়েছে`);
+        saveState();
+        renderAll();
+        openSellCardModal(ownerId);
       } else {
         const unmortgageCost = Math.round(sp.mortgage * 1.1);
         if (state.players[ownerId].money < unmortgageCost) { showToast(`⚠️ বন্ধক ছাড়ানোর জন্য ${fmtMoney(unmortgageCost)} প্রয়োজন!`); return; }
         ps.mortgaged = false;
-        transferPlayerToBank(ownerId, unmortgageCost, `${sp.name} বন্ধক ছাড়ানো`);
-        showToast(`🔓 "${sp.name}"-এর বন্ধক ছাড়ানো হয়েছে`);
+        const wentOut = transferPlayerToBank(ownerId, unmortgageCost, `${sp.name} বন্ধক ছাড়ানো`);
+        if (!wentOut) {
+          showToast(`🔓 "${sp.name}"-এর বন্ধক ছাড়ানো হয়েছে`);
+          saveState();
+          renderAll();
+          openSellCardModal(ownerId);
+        }
       }
-      saveState();
-      renderAll();
-      openSellCardModal(ownerId);
     }
 
     /* ============================================================
@@ -2709,11 +2920,10 @@
 
     function saveSettings() {
       state.activePlayerCount = Number(document.getElementById('setPlayerCount').value);
-      for (let i = 0; i < 4; i++) {
-        const nm = document.getElementById(`setName-${i}`).value.trim();
-        if (nm) state.players[i].name = nm;
+      if (state.currentTurn >= state.activePlayerCount || state.players[state.currentTurn].eliminated) {
+        const alive = getActiveSurvivors();
+        state.currentTurn = alive.length > 0 ? alive[0].id : 0;
       }
-      if (state.currentTurn >= state.activePlayerCount) state.currentTurn = 0;
       saveState();
       renderAll();
       closeModal();
@@ -2731,7 +2941,8 @@
         p.inJail = false;
         p.jailTurns = 0;
         p.jailPass = 0;
-        p.money = Math.max(p.money, p.savedCapital);
+        p.eliminated = false;
+        p.money = Math.max(p.money, p.savedCapital, 1500);
       });
       logHistory('🔄 নতুন ম্যাচ শুরু হয়েছে (স্থায়ী সেভ করা টাকা অক্ষুণ্ণ আছে)');
       saveState();
