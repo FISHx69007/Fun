@@ -1,772 +1,9 @@
 <!DOCTYPE html>
-<html lang="bn"><head><script data-bard-client-injected="true">
-  document.addEventListener('input', (event) => {
-    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
-      const clonedDoc = document.cloneNode(true);
-      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
-      injectedScripts.forEach(el => el.remove());
-      window.parent.postMessage({
-        type: 'inlineEdit',
-        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
-      }, '*');
-    }
-  });
-</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
-</script><script data-bard-client-injected="true">(function() {
-  const SCROLL_KEYS = new Set([
-    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
-  ]);
-  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
-
-  function isTextEntryTarget(target) {
-    if (!target) return false;
-    const tagName = target.tagName;
-    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
-        tagName === 'SELECT' || target.isContentEditable === true;
-  }
-
-  // An element absorbs the key only if it both overflows on the axis being
-  // scrolled and is configured to scroll on that axis. The cheap dimension
-  // test runs first because getComputedStyle forces a style recalc, and this
-  // runs on every keypress. Each axis is read from its own longhand: the
-  // 'overflow' shorthand serializes as two values when the axes differ, which
-  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
-  function canScroll(node, horizontal) {
-    const overflows = horizontal ? node.scrollWidth > node.clientWidth
-                                 : node.scrollHeight > node.clientHeight;
-    if (!overflows) return false;
-    const style = window.getComputedStyle(node);
-    const overflow = horizontal ? style.overflowX : style.overflowY;
-    return overflow === 'auto' || overflow === 'scroll';
-  }
-
-  // Walks up from the event target so nested scrollers keep their behavior.
-  // <body> is included because pages that pin the root height make it the
-  // scroll container.
-  function hasScrollableAncestor(target, horizontal) {
-    let node = target;
-    while (node && node !== document.documentElement) {
-      if (canScroll(node, horizontal)) return true;
-      node = node.parentElement;
-    }
-    return false;
-  }
-
-  function rootCanScroll(horizontal) {
-    const scroller = document.scrollingElement || document.documentElement;
-    if (!scroller) return false;
-    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
-    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
-                      : scroller.scrollHeight > window.innerHeight + 1;
-  }
-
-  window.addEventListener('keydown', function(event) {
-    if (!SCROLL_KEYS.has(event.key)) return;
-    if (event.defaultPrevented) return;
-    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
-    // reserved for shortcuts, so none of them are scroll intent.
-    if (event.altKey || event.metaKey || event.ctrlKey) return;
-
-    const target = event.target;
-    if (isTextEntryTarget(target)) return;
-
-    // Anything that can still absorb the scroll gets to keep it.
-    const horizontal = HORIZONTAL_KEYS.has(event.key);
-    if (rootCanScroll(horizontal)) return;
-    if (hasScrollableAncestor(target, horizontal)) return;
-
-    event.preventDefault();
-  }, {capture: true, passive: false});
-})();</script><script data-bard-client-injected="true">
-let realOriginalGetUserMedia = null;
-if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-}
-
-(function() {
-  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
-    try {
-      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
-        get: function() {
-          return undefined; // Or throw an error
-        },
-        configurable: false
-      });
-    } catch (error) {
-      console.error("Error defining prototype getter:", error);
-    }
-  }
-})();
-
-(function() {
-  const pendingMediaResolvers = {};
-  let nextMediaPromiseId = 0;
-
-  function requestMediaPermissions(constraints) {
-    const mediaPromiseId = nextMediaPromiseId++;
-    const promise = new Promise((resolve, reject) => {
-      pendingMediaResolvers[mediaPromiseId] = (granted) => {
-        delete pendingMediaResolvers[mediaPromiseId];
-        resolve(granted);
-      };
-    });
-
-    window.parent.postMessage({
-      type: 'requestMediaPermission',
-      constraints: constraints,
-      promiseId: mediaPromiseId,
-    }, '*');
-
-    return promise;
-  }
-
-  let originalGetUserMedia = realOriginalGetUserMedia;
-
-  function interceptGetUserMedia() {
-    if (navigator.mediaDevices) {
-      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-        value: function(constraints) {
-          return requestMediaPermissions(constraints).then((granted) => {
-            if (granted) {
-              if (originalGetUserMedia) {
-                return originalGetUserMedia(constraints);
-              } else {
-                throw new Error("Original getUserMedia not available.");
-              }
-            } else {
-              throw new DOMException('Permission denied', 'NotAllowedError');
-            }
-          });
-        },
-        writable: false,
-        configurable: false
-      });
-    }
-  }
-
-  interceptGetUserMedia();
-
-  const observer = new MutationObserver(function(mutationsList, observer) {
-    for (const mutation of mutationsList) {
-      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
-        interceptGetUserMedia();
-      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
-        interceptGetUserMedia();
-      } else if (mutation.type === 'childList' && mutation.addedNodes) {
-        mutation.addedNodes.forEach(node => {
-          if (node === navigator.mediaDevices) {
-            interceptGetUserMedia();
-          }
-        });
-      }
-    }
-  });
-
-  function interceptSpeechRecognition() {
-    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
-      return;
-    }
-
-    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-    const SpeechRecognitionWrapper = function(...args) {
-      const recognizer = new OriginalSpeechRecognition(...args);
-      const originalStart = recognizer.start.bind(recognizer);
-
-      recognizer.start = function() {
-        requestMediaPermissions({ audio: true }).then(granted => {
-          if (granted) {
-            originalStart();
-          } else {
-            const errorEvent = new SpeechRecognitionErrorEvent('error');
-            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
-            recognizer.dispatchEvent(errorEvent);
-          }
-        });
-      };
-
-      return recognizer;
-    };
-
-    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
-    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
-
-    if (window.SpeechRecognition) {
-      window.SpeechRecognition = SpeechRecognitionWrapper;
-    }
-    if (window.webkitSpeechRecognition) {
-      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
-    }
-  }
-
-  interceptSpeechRecognition();
-
-  window.addEventListener('message', function(event) {
-    if (event.data) {
-      if (event.data.type === 'resolveMediaPermission') {
-        const { promiseId, granted } = event.data;
-        if (pendingMediaResolvers[promiseId]) {
-          pendingMediaResolvers[promiseId](granted);
-        }
-      }
-    }
-  });
-
-})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
-function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
-
- Copyright The Closure Library Authors.
- SPDX-License-Identifier: Apache-2.0
-*/
-function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
-let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
-null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
-G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
-16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
-(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
-(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
-url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
-</script><script data-bard-client-injected="true">((function(modelInformation) {
-  const originalFetch = window.fetch;
-  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
-  let googleLlmBaseApiUrls = [
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
-    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
-  ];
-  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
-    googleLlmBaseApiUrls.push(
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
-    );
-  });
-  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
-    googleLlmBaseApiUrls.push(
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
-    );
-  });
-  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
-    googleLlmBaseApiUrls.push(
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
-    );
-  });
-  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
-    googleLlmBaseApiUrls.push(
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
-      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
-    );
-  });
-
-  const pendingFetchResolvers = {};
-  let nextPromiseId = 0;
-
-  function handleStringInput(input, optionsArgument) {
-    const actualUrl = input;
-    const fetchCallArgs = [actualUrl, optionsArgument];
-    const effectiveOptions = optionsArgument || {};
-    const bodyForApiKeyCheck = effectiveOptions.body;
-    const bodyForPostMessage = effectiveOptions.body;
-    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
-  }
-
-  function handleRequestInput(input, optionsArgument) {
-    const actualUrl = input.url;
-    const fetchCallArgs = [input, optionsArgument];
-    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
-    let bodyForApiKeyCheck;
-    let bodyForPostMessage;
-
-    if (optionsArgument) {
-      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
-      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
-      if ('body' in optionsArgument) {
-        bodyForApiKeyCheck = optionsArgument.body;
-        bodyForPostMessage = optionsArgument.body;
-      } else {
-        bodyForApiKeyCheck = undefined;
-        bodyForPostMessage = input.body;
-      }
-    } else {
-      bodyForApiKeyCheck = undefined;
-      bodyForPostMessage = input.body;
-    }
-    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
-  }
-
-  window.fetch = function(input, optionsArgument) {
-    let actualUrl;
-    let fetchCallArgs;
-    let effectiveOptions = {};
-    let bodyForApiKeyCheck;
-    let bodyForPostMessage;
-
-    if (typeof input === 'string') {
-      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
-    } else if (input instanceof Request) {
-      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
-    } else {
-      return originalFetch.apply(window, [input, optionsArgument]);
-    }
-
-    effectiveOptions.method = effectiveOptions.method || 'GET';
-    if (!effectiveOptions.headers) {
-      effectiveOptions.headers = new Headers();
-    }
-
-
-    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
-      let apiKeyIsNull = true;
-
-      const regex = new RegExp("models/([^:]+)");
-      const modelNameMatch = actualUrl.match(regex);
-      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
-
-
-      try {
-        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
-        const apiKeyParam = urlObject.searchParams.get('key');
-        if (apiKeyParam) {
-          apiKeyIsNull = false;
-        }
-      } catch (e) {
-        // Continue checks even if URL parsing fails
-      }
-
-      if (apiKeyIsNull && effectiveOptions.headers) {
-        const h = new Headers(effectiveOptions.headers);
-        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
-        if (apiKeyHeaderValue) {
-          apiKeyIsNull = false;
-          return originalFetch.apply(window, fetchCallArgs);
-        }
-      }
-
-      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
-        try {
-          const bodyData = JSON.parse(bodyForApiKeyCheck);
-          if (bodyData && bodyData.apiKey) {
-            apiKeyIsNull = false;
-            return originalFetch.apply(window, fetchCallArgs);
-          }
-        } catch (e) {
-          // Ignore JSON parsing errors
-        }
-      }
-
-      if(apiKeyIsNull) {
-        const promiseId = nextPromiseId++;
-        const promise = new Promise((resolve) => {
-          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
-            delete pendingFetchResolvers[promiseId];
-            resolve(resolvedResponse);
-          };
-        });
-
-        let serializedBodyForPostMessage;
-        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
-            serializedBodyForPostMessage = bodyForPostMessage;
-        } else if (bodyForPostMessage instanceof ReadableStream) {
-            serializedBodyForPostMessage = null;
-        } else {
-            try {
-                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
-            } catch (e) {
-                serializedBodyForPostMessage = null;
-            }
-        }
-
-        const messageOptions = {
-            method: effectiveOptions.method,
-            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
-            body: serializedBodyForPostMessage
-        };
-
-        window.parent.postMessage({
-          type: 'requestFetch',
-          url: actualUrl,
-          modelName: modelName,
-          options: messageOptions,
-          promiseId: promiseId,
-        }, '*');
-
-        return promise;
-      }
-      return originalFetch.apply(window, fetchCallArgs);
-    }
-    return originalFetch.apply(window, fetchCallArgs);
-  };
-
-  window.addEventListener('message', function(event) {
-    if (event.data && event.data.type === 'resolveFetch') {
-      const { promiseId, response } = event.data;
-      if (pendingFetchResolvers[promiseId]) {
-        try {
-          const reconstructedResponse = new Response(response.body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: new Headers(response.headers),
-          });
-          pendingFetchResolvers[promiseId](reconstructedResponse);
-        } catch (error) {
-          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
-        }
-      }
-    }
-  });
-
-}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
-  const OVERLAY_SELECTOR =
-    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
-
-  function isVisibleOverlay(element) {
-    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
-      return false;
-    }
-    if (window.getComputedStyle(element).visibility === 'hidden') {
-      return false;
-    }
-    for (let cur = element; cur; cur = cur.parentElement) {
-      if (window.getComputedStyle(cur).display === 'none') {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  function hasOpenOverlay() {
-    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
-    for (let i = 0; i < candidates.length; i++) {
-      if (isVisibleOverlay(candidates[i])) {
-        return true;
-      }
-    }
-    try {
-      if (document.querySelector('[popover]:popover-open')) {
-        return true;
-      }
-    } catch (e) {
-      // Ignore engines that do not support :popover-open.
-    }
-    return false;
-  }
-
-  function isNonEmptySearchInput(target) {
-    return (
-      Boolean(target) &&
-      target.tagName === 'INPUT' &&
-      typeof target.type === 'string' &&
-      target.type.toLowerCase() === 'search' &&
-      typeof target.value === 'string' &&
-      target.value.length > 0
-    );
-  }
-
-  function shouldIgnoreEscape(event) {
-    return (
-      event.key !== 'Escape' ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.isComposing ||
-      event.repeat ||
-      event.keyCode === 229 ||
-      isNonEmptySearchInput(event.target)
-    );
-  }
-
-  let shouldIgnoreCaptureState = false;
-
-  window.addEventListener(
-    'keydown',
-    function(event) {
-      if (event.key === 'Escape') {
-        shouldIgnoreCaptureState =
-          hasOpenOverlay() || isNonEmptySearchInput(event.target);
-      }
-    },
-    {capture: true},
-  );
-
-  window.addEventListener('keydown', function(event) {
-    if (
-      shouldIgnoreEscape(event) ||
-      event.defaultPrevented ||
-      shouldIgnoreCaptureState
-    ) {
-      return;
-    }
-    const wasBlockedOnCapture = shouldIgnoreCaptureState;
-    queueMicrotask(function() {
-      if (event.defaultPrevented || wasBlockedOnCapture) {
-        return;
-      }
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({'type': 'escapeKey'}, '*');
-      }
-    });
-  });
-})();</script><script data-bard-client-injected="true">(function() {
-  function normalizeSlug(str) {
-    try {
-      return str
-        .trim()
-        .toLowerCase()
-        .replace(/[^p{L}p{N}s_-]/gu, '')
-        .replace(/s+/g, '-');
-    } catch (e) {
-      return str
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9s_-]/g, '')
-        .replace(/s+/g, '-');
-    }
-  }
-
-  function findTargetElement(hash) {
-    if (!hash || hash === '#') {
-      return null;
-    }
-    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
-    let decodedId = rawId;
-    try {
-      decodedId = decodeURIComponent(rawId);
-    } catch (e) {
-      // Ignore URI malformed errors.
-    }
-
-    // 1. Direct ID match (raw and decoded).
-    let target = document.getElementById(rawId) || document.getElementById(decodedId);
-    if (target) {
-      return target;
-    }
-
-    // 2. Name attribute match (<a name="...">).
-    try {
-      if (typeof CSS !== 'undefined' && CSS.escape) {
-        target =
-          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
-          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
-      } else {
-        const namedElements = document.getElementsByName(rawId);
-        if (namedElements && namedElements.length > 0) {
-          return namedElements[0];
-        }
-      }
-    } catch (e) {
-      // Ignore querySelector syntax errors.
-    }
-    if (target) {
-      return target;
-    }
-
-    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
-    const targetSlug = normalizeSlug(decodedId);
-    if (targetSlug) {
-      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
-        if (normalizeSlug(heading.textContent || '') === targetSlug) {
-          return heading;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  document.addEventListener('click', function(event) {
-    const target = event.target;
-    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
-    if (!anchor) {
-      return;
-    }
-
-    const href = anchor.getAttribute('href');
-    if (
-      !href ||
-      href.trim().toLowerCase().startsWith('javascript:') ||
-      anchor.hasAttribute('download')
-    ) {
-      return;
-    }
-
-    // Check if the link is an in-page hash / anchor link.
-    if (href.startsWith('#')) {
-      event.preventDefault();
-      const targetElement = findTargetElement(href);
-      if (targetElement) {
-        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
-      }
-      return;
-    }
-
-    // Check if the URL has the same origin/pathname but with a hash.
-    try {
-      const url = new URL(anchor.href, window.location.href);
-      if (
-        url.hash &&
-        url.origin === window.location.origin &&
-        url.pathname === window.location.pathname
-      ) {
-        event.preventDefault();
-        const targetElement = findTargetElement(url.hash);
-        if (targetElement) {
-          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
-        }
-        return;
-      }
-    } catch (e) {
-      // Fall through if URL parsing fails.
-    }
-
-    // For all external or full navigation links, prevent iframe-level navigation
-    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
-    // safely in a new tab/window.
-    if (anchor.target !== '_blank') {
-      event.preventDefault();
-      window.open(anchor.href, '_blank', 'noopener,noreferrer');
-    }
-  }, {capture: true});
-})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
-</script><script data-bard-client-injected="true">(function() {
-  const originalConsoleLog = console.log;
-  const originalConsoleError = console.error;
-
-    /**
-   * Normalizes an error event or a promise rejection reason into a structured error object.
-   * @param {*} errorEventOrReason The error object or reason.
-   * @return {object} Structured error data { message, name, stack }.
-   */
-  function getErrorObject(errorEventOrReason) {
-    if (errorEventOrReason instanceof Error) {
-      return {
-        message: errorEventOrReason.message,
-        name: errorEventOrReason.name,
-        stack: errorEventOrReason.stack,
-      };
-    }
-    // Fallback for non-Error objects.
-    try {
-      return {
-        message: JSON.stringify(errorEventOrReason),
-        name: 'UnknownErrorType',
-        stack: null,
-      };
-    } catch (e) {
-      return {
-        message: String(errorEventOrReason),
-        name: 'UnknownErrorTypeNonStringifiable',
-        stack: null,
-      };
-    }
-  }
-
-  /**
-   * Converts an array of arguments (from log/error) into a single string.
-   * Handles Error objects specially to include their message and stack.
-   * @param {Array<*>} args - Arguments passed to console methods.
-   * @return {string} A string representation of the arguments.
-   */
-  function stringifyArgs(args) {
-    return args
-      .map((arg) => {
-        if (arg instanceof Error) {
-          const {message, stack} = arg;
-          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
-        }
-        if (typeof arg === 'object' && arg !== null) {
-          try {
-            return JSON.stringify(arg);
-          } catch (error) {
-            return '[Circular Object]';
-          }
-        } else {
-          return String(arg);
-        }
-      })
-      .join(' ');
-  }
-
-  console.log = function(...args) {
-    const logString = stringifyArgs(args);
-    window.parent.postMessage({ type: 'log', message: logString }, '*');
-    originalConsoleLog.apply(console, args);
-  };
-
-  console.error = function(...args) {
-    let errorData;
-    if (args.length > 0 && args[0] instanceof Error) {
-      const err = args[0];
-      // If the first arg is an Error, capture its details.
-      errorData = {
-        type: 'error',
-        source: 'CONSOLE_ERROR',
-        ...getErrorObject(err),
-        rawArgsString: stringifyArgs(args.slice(1)),
-        timestamp: new Date().toISOString(),
-      };
-    } else {
-      // If not an Error object, treat all args as a general error message.
-      errorData = {
-        type: 'error',
-        source: 'CONSOLE_ERROR',
-        message: stringifyArgs(args),
-        name: 'ConsoleLoggedError',
-        stack: null,
-        timestamp: new Date().toISOString(),
-      };
-    }
-    window.parent.postMessage(errorData, '*');
-    originalConsoleError.apply(console, args);
-  };
-
-  // Listen for global unhandled synchronous errors.
-  window.addEventListener('error', function(event) {
-    const errorDetails = event.error ? getErrorObject(event.error) : {
-      message: event.message,
-      name: 'GlobalError',
-      stack: null,
-      filename: event.filename,
-      lineno: event.lineno,
-      colno: event.colno,
-    };
-
-    window.parent.postMessage({
-      type: 'error',
-      source: 'global',
-      ...errorDetails,
-      message: errorDetails.message || event.message,
-      timestamp: new Date().toISOString(),
-    }, '*');
-  });
-
-  // Listen for unhandled promise rejections (asynchronous errors).
-  window.addEventListener('unhandledrejection', function(event) {
-    const errorDetails = getErrorObject(event.reason);
-
-    window.parent.postMessage({
-      type: 'error',
-      source: 'unhandledrejection',
-      ...errorDetails,
-      message: errorDetails.message || 'Unhandled Promise Rejection',
-      timestamp: new Date().toISOString(),
-    }, '*');
-  });
-
-})();</script>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#b91c1c">
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#b91c1c" />
   <title>ধনী হবার মজার খেলা</title>
   <style>
     :root {
@@ -785,6 +22,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       --p1: #3b82f6;
       --p2: #22c55e;
       --p3: #eab308;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
 
     * {
@@ -815,7 +54,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       min-height: 100vh;
       max-width: 720px;
       margin: 0 auto;
-      padding-bottom: 76px;
+      padding-bottom: calc(82px + var(--safe-bottom));
     }
 
     /* Top Header */
@@ -823,8 +62,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 4px;
-      padding: 8px 8px;
+      gap: 6px;
+      padding: calc(var(--safe-top) + 8px) 10px 8px;
       background: linear-gradient(135deg, #991b1b, #b91c1c 60%, #d97706);
       border-bottom: 2px solid #f59e0b;
       position: sticky;
@@ -834,11 +73,11 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     }
 
     .brand-title {
-      font-size: 14px;
+      font-size: 15px;
       font-weight: 800;
       color: #fef08a;
       text-shadow: 0 1px 2px rgba(0,0,0,0.6);
-      line-height: 1.1;
+      line-height: 1.15;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -847,7 +86,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     .top-actions {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       flex-shrink: 0;
     }
 
@@ -855,9 +94,9 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       background: rgba(15, 23, 42, 0.85);
       border: 1.5px solid #fbbf24;
       color: #fde047;
-      padding: 4px 7px;
+      padding: 4px 8px;
       border-radius: 999px;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
       display: flex;
@@ -878,11 +117,6 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       justify-content: center;
       font-size: 14px;
       cursor: pointer;
-    }
-
-    .icon-btn.dl-btn {
-      background: linear-gradient(135deg, #16a34a, #15803d);
-      border-color: #86efac;
     }
 
     .icon-btn:active, .bank-pill:active {
@@ -1056,10 +290,10 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       z-index: 1;
     }
 
-    .pos-bottom .color-band { top: 0; left: 0; right: 0; height: 22%; border-bottom: 1px solid rgba(0,0,0,0.3); }
-    .pos-top .color-band { bottom: 0; left: 0; right: 0; height: 22%; border-top: 1px solid rgba(0,0,0,0.3); }
-    .pos-left .color-band { top: 0; bottom: 0; right: 0; width: 22%; border-left: 1px solid rgba(0,0,0,0.3); }
-    .pos-right .color-band { top: 0; bottom: 0; left: 0; width: 22%; border-right: 1px solid rgba(0,0,0,0.3); }
+    .pos-bottom .color-band { top: 0; left: 0; right: 0; height: 18%; border-bottom: 1px solid rgba(0,0,0,0.3); }
+    .pos-top .color-band { bottom: 0; left: 0; right: 0; height: 18%; border-top: 1px solid rgba(0,0,0,0.3); }
+    .pos-left .color-band { top: 0; bottom: 0; right: 0; width: 18%; border-left: 1px solid rgba(0,0,0,0.3); }
+    .pos-right .color-band { top: 0; bottom: 0; left: 0; width: 18%; border-right: 1px solid rgba(0,0,0,0.3); }
 
     .space-content {
       position: relative;
@@ -1070,40 +304,47 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       flex-direction: column;
       align-items: center;
       justify-content: space-between;
+      gap: 0px;
       padding: 1px;
     }
 
-    .pos-bottom .space-content { padding-top: 24%; }
-    .pos-top .space-content { padding-bottom: 24%; }
-    .pos-left .space-content { padding-right: 24%; }
-    .pos-right .space-content { padding-left: 24%; }
+    .pos-bottom .space-content { padding-top: 20%; }
+    .pos-top .space-content { padding-bottom: 20%; }
+    .pos-left .space-content { padding-right: 20%; }
+    .pos-right .space-content { padding-left: 20%; }
 
     .space-name {
-      font-size: clamp(6px, 1.65vw, 10px);
+      font-size: clamp(5.2px, 1.48vw, 9.5px);
       font-weight: 800;
-      line-height: 1.05;
+      line-height: 1.04;
       color: #0f172a;
-      word-break: break-word;
+      word-break: keep-all;
+      overflow-wrap: break-word;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
+      width: 100%;
     }
 
     .space.corner .space-name {
-      font-size: clamp(7px, 2vw, 12px);
+      font-size: clamp(6px, 1.75vw, 11px);
+      line-height: 1.05;
     }
 
     .space-icon {
-      font-size: clamp(9px, 2.5vw, 16px);
+      font-size: clamp(7.5px, 2vw, 13.5px);
       line-height: 1;
+      flex-shrink: 0;
     }
 
     .space-price {
-      font-size: clamp(6px, 1.5vw, 9.5px);
-      font-weight: 700;
+      font-size: clamp(5.2px, 1.38vw, 9px);
+      font-weight: 800;
       color: #b91c1c;
       line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     /* Owner Dot & Houses */
@@ -1330,16 +571,15 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     .die-face {
       width: 38px;
       height: 38px;
-      background: #fff;
+      padding: 3px;
+      background: linear-gradient(145deg, #ffffff, #f1f5f9);
       color: #0f172a;
-      border-radius: 8px;
+      border-radius: 9px;
       border: 2px solid #cbd5e1;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 22px;
-      font-weight: 900;
-      box-shadow: inset 0 -2px 4px rgba(0,0,0,0.15), 0 2px 5px rgba(0,0,0,0.4);
+      box-shadow: inset 0 -2px 4px rgba(0,0,0,0.14), 0 2px 6px rgba(0,0,0,0.45);
     }
 
     .die-face.rolling {
@@ -1382,19 +622,30 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       box-shadow: 0 3px 10px rgba(234, 88, 12, 0.45);
       flex: 1;
       max-width: 170px;
+      height: 38px;
+      padding: 0 10px;
+      font-size: 12.5px;
+      white-space: nowrap;
     }
 
     .btn-next {
       background: linear-gradient(135deg, #2563eb, #1d4ed8);
       color: #fff;
+      height: 38px;
+      padding: 0 11px;
+      font-size: 12.5px;
+      white-space: nowrap;
     }
 
     .btn-step {
       background: #334155;
       color: #e2e8f0;
       border: 1px solid #64748b;
-      padding: 9px 9px;
-      font-size: 12px;
+      height: 38px;
+      width: 38px;
+      padding: 0;
+      font-size: 14px;
+      flex-shrink: 0;
     }
 
     .btn-green { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; }
@@ -1405,7 +656,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
     .turn-status {
       width: 100%;
-      font-size: 12px;
+      font-size: 11.5px;
       color: #fde047;
       background: rgba(15, 23, 42, 0.6);
       padding: 5px 8px;
@@ -1429,7 +680,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       display: grid;
       grid-template-columns: repeat(6, 1fr);
       gap: 2px;
-      padding: 5px 4px 7px;
+      padding: 6px 4px calc(8px + var(--safe-bottom));
       z-index: 50;
       box-shadow: 0 -4px 16px rgba(0,0,0,0.6);
     }
@@ -1561,21 +812,6 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       border-color: #f59e0b;
     }
 
-    .code-preview {
-      width: 100%;
-      height: 150px;
-      background: #020617;
-      color: #86efac;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 8px;
-      font-family: monospace;
-      font-size: 11px;
-      resize: vertical;
-      user-select: text;
-      -webkit-user-select: text;
-    }
-
     .chips-row {
       display: flex;
       flex-wrap: wrap;
@@ -1631,6 +867,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .info-box {
@@ -1733,7 +971,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       color: #fff;
     }
 
-    /* List Item Cards (Hotel, Sell, History, Download) */
+    /* List Item Cards (Hotel, Sell, History) */
     .item-card {
       background: #0f172a;
       border: 1.5px solid #334155;
@@ -1815,7 +1053,6 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         <button class="bank-pill" onclick="openBankModal()" title="ব্যাংক ভল্ট">
           🏦 <span id="hdrBankBalance">৳২০,০০০</span>
         </button>
-        <button class="icon-btn dl-btn" onclick="openDownloadPackageModal()" title="সব কোড ডাউনলোড (ZIP / GitHub)">📥</button>
         <button class="icon-btn" id="soundBtn" onclick="toggleSound()" title="সাউন্ড">🔊</button>
         <button class="icon-btn" onclick="openHistoryModal()" title="লেনদেনের তালিকা">📜</button>
         <button class="icon-btn" onclick="openSettingsModal()" title="সেটিংস ও রিসেট">⚙️</button>
@@ -1846,22 +1083,22 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
             <svg class="center-dice-svg" viewBox="0 0 140 100" xmlns="http://www.w3.org/2000/svg">
               <!-- Left Die -->
               <g transform="translate(12,24) rotate(-14 32 32)">
-                <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#1e293b" stroke-width="3"></rect>
-                <circle cx="18" cy="18" r="5" fill="#dc2626"></circle>
-                <circle cx="46" cy="18" r="5" fill="#dc2626"></circle>
-                <circle cx="32" cy="32" r="5" fill="#dc2626"></circle>
-                <circle cx="18" cy="46" r="5" fill="#dc2626"></circle>
-                <circle cx="46" cy="46" r="5" fill="#dc2626"></circle>
+                <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#1e293b" stroke-width="3"/>
+                <circle cx="18" cy="18" r="5" fill="#dc2626"/>
+                <circle cx="46" cy="18" r="5" fill="#dc2626"/>
+                <circle cx="32" cy="32" r="5" fill="#dc2626"/>
+                <circle cx="18" cy="46" r="5" fill="#dc2626"/>
+                <circle cx="46" cy="46" r="5" fill="#dc2626"/>
               </g>
               <!-- Right Die -->
               <g transform="translate(66,12) rotate(12 32 32)">
-                <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#1e293b" stroke-width="3"></rect>
-                <circle cx="18" cy="18" r="5" fill="#0f172a"></circle>
-                <circle cx="46" cy="18" r="5" fill="#0f172a"></circle>
-                <circle cx="18" cy="32" r="5" fill="#0f172a"></circle>
-                <circle cx="46" cy="32" r="5" fill="#0f172a"></circle>
-                <circle cx="18" cy="46" r="5" fill="#0f172a"></circle>
-                <circle cx="46" cy="46" r="5" fill="#0f172a"></circle>
+                <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#1e293b" stroke-width="3"/>
+                <circle cx="18" cy="18" r="5" fill="#0f172a"/>
+                <circle cx="46" cy="18" r="5" fill="#0f172a"/>
+                <circle cx="18" cy="32" r="5" fill="#0f172a"/>
+                <circle cx="46" cy="32" r="5" fill="#0f172a"/>
+                <circle cx="18" cy="46" r="5" fill="#0f172a"/>
+                <circle cx="46" cy="46" r="5" fill="#0f172a"/>
               </g>
             </svg>
 
@@ -1878,17 +1115,17 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     <!-- Dice & Turn Control Bar -->
     <section class="dice-bar">
       <div class="dice-visuals">
-        <div class="die-face" id="die1">⚅</div>
-        <div class="die-face" id="die2">⚂</div>
+        <div class="die-face" id="die1"></div>
+        <div class="die-face" id="die2"></div>
       </div>
       <div class="dice-btns">
-        <button class="btn btn-roll" id="rollBtn" onclick="rollDice()" disabled="">🎲 ছক্কা চালুন</button>
+        <button class="btn btn-roll" id="rollBtn" onclick="rollDice()">🎲 ছক্কা চালুন</button>
         <button class="btn btn-next" id="nextTurnBtn" onclick="nextTurn()">পরের চাল ⏭</button>
         <button class="btn btn-step" onclick="openManualStepModal()" title="নিজের ছক্কা দিয়ে ঘর সরান">👣</button>
       </div>
       <div class="turn-status" id="turnStatus">
-        <span><b style="color:#ef4444">●</b> খেলোয়াড় ১-এর চাল • অবস্থান: <b>বন্দর বাজার</b></span>
-        <span class="saved-badge" style="padding:2px 6px;font-size:10px;">✓ স্থায়ীভাবে সেভ</span>
+        <span>খেলোয়াড় ১-এর চাল</span>
+        <span class="saved-badge" style="padding:2px 6px;font-size:10px;">✓ অটো-সেভ</span>
       </div>
     </section>
 
@@ -1925,7 +1162,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
   <div class="modal-backdrop" id="modalBackdrop" onclick="backdropClick(event)">
     <div class="modal-box" onclick="event.stopPropagation()">
       <div class="modal-header">
-        <h2 class="modal-title" id="modalTitle">📥 সব কোড ডাউনলোড (GitHub APK)</h2>
+        <h2 class="modal-title" id="modalTitle">শিরোনাম</h2>
         <button class="modal-close" onclick="closeModal()">✕</button>
       </div>
       <div class="modal-body" id="modalBody"></div>
@@ -1940,12 +1177,12 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
        1. AUTHENTIC 40-SPACE TRADITIONAL BANGLADESHI BOARD DATA
        ============================================================ */
     const SPACES = [
-      { id: 0,  name: 'যাত্রা শুরু', type: 'go', sub: 'অতিক্রম করলে ৳২০০' },
+      { id: 0,  name: 'যাত্রা শুরু', type: 'go', sub: '৳২০০' },
       { id: 1,  name: 'লামা বাজার', type: 'property', color: '#8d5524', price: 60, mortgage: 30, houseCost: 50, rents: [2, 10, 30, 90, 160, 250] },
       { id: 2,  name: 'ভাগ্য পরীক্ষা', type: 'chest' },
       { id: 3,  name: 'মীরা বাজার', type: 'property', color: '#8d5524', price: 60, mortgage: 30, houseCost: 50, rents: [4, 20, 60, 180, 320, 450] },
       { id: 4,  name: 'আয় কর', type: 'tax', amount: 200 },
-      { id: 5,  name: 'সিলেট স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 5,  name: 'সিলেট স্টেশন', shortName: 'সিলেট', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
       { id: 6,  name: 'আম্বর খানা', type: 'property', color: '#eab308', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
       { id: 7,  name: 'সুযোগ গ্রহণ', type: 'chance' },
       { id: 8,  name: 'জিন্দা বাজার', type: 'property', color: '#eab308', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
@@ -1953,35 +1190,35 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       { id: 10, name: 'জেলখানা', type: 'jail', sub: 'ভিজিটর' },
 
       { id: 11, name: 'আকুয়া', type: 'property', color: '#f97316', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
-      { id: 12, name: 'বিদ্যুৎ সুবিধা', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
+      { id: 12, name: 'বিদ্যুৎ সুবিধা', shortName: 'বিদ্যুৎ', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
       { id: 13, name: 'নন্দী বাড়ী', type: 'property', color: '#f97316', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
       { id: 14, name: 'কলেজ রোড', type: 'property', color: '#f97316', price: 160, mortgage: 80, houseCost: 100, rents: [12, 60, 180, 500, 700, 900] },
-      { id: 15, name: 'ময়মনসিংহ স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 15, name: 'ময়মনসিংহ স্টেশন', shortName: 'ময়মনসিংহ', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
       { id: 16, name: 'পন্ডিত পাড়া', type: 'property', color: '#0ea5e9', price: 160, mortgage: 80, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
       { id: 17, name: 'ভাগ্য পরীক্ষা', type: 'chest' },
-      { id: 18, name: 'কেওয়াট খালি', type: 'property', color: '#0ea5e9', price: 180, mortgage: 90, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
+      { id: 18, name: 'কেওয়াট খালি', shortName: 'কেওয়াটখালি', type: 'property', color: '#0ea5e9', price: 180, mortgage: 90, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
       { id: 19, name: 'বড় বাজার', type: 'property', color: '#0ea5e9', price: 200, mortgage: 100, houseCost: 100, rents: [16, 80, 220, 600, 800, 1000] },
-      { id: 20, name: 'বিশ্রামাগার', type: 'parking', sub: 'ফ্রি পার্কিং' },
+      { id: 20, name: 'বিশ্রামাগার', type: 'parking', sub: 'ফ্রি' },
 
       { id: 21, name: 'বাটালি হিল', type: 'property', color: '#65a30d', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
       { id: 22, name: 'সুযোগ গ্রহণ', type: 'chance' },
       { id: 23, name: 'পাথর ঘাটা', type: 'property', color: '#65a30d', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
       { id: 24, name: 'মেহেদী বাগ', type: 'property', color: '#65a30d', price: 240, mortgage: 120, houseCost: 150, rents: [20, 100, 300, 750, 925, 1100] },
-      { id: 25, name: 'চট্টগ্রাম স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
-      { id: 26, name: 'লাল দিঘীর ময়দান', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
+      { id: 25, name: 'চট্টগ্রাম স্টেশন', shortName: 'চট্টগ্রাম', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 26, name: 'লাল দিঘীর ময়দান', shortName: 'লাল দিঘী', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
       { id: 27, name: 'আগ্রাবাদ', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
-      { id: 28, name: 'পানি সুবিধা', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
+      { id: 28, name: 'পানি সুবিধা', shortName: 'পানি', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
       { id: 29, name: 'কুলশী', type: 'property', color: '#f59e0b', price: 280, mortgage: 140, houseCost: 150, rents: [24, 120, 360, 850, 1025, 1200] },
-      { id: 30, name: 'জেলখানায় যাও', type: 'gotojail', sub: 'সরাসরি জেল' },
+      { id: 30, name: 'জেলখানায় যাও', shortName: 'জেলে যাও', type: 'gotojail', sub: 'সরাসরি' },
 
       { id: 31, name: 'ওয়ারী', type: 'property', color: '#ec4899', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
       { id: 32, name: 'মতিঝিল', type: 'property', color: '#ec4899', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
       { id: 33, name: 'ভাগ্য পরীক্ষা', type: 'chest' },
       { id: 34, name: 'ধানমন্ডি', type: 'property', color: '#ec4899', price: 320, mortgage: 160, houseCost: 200, rents: [28, 150, 450, 1000, 1200, 1400] },
-      { id: 35, name: 'ঢাকা স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 35, name: 'ঢাকা স্টেশন', shortName: 'ঢাকা', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
       { id: 36, name: 'সুযোগ গ্রহণ', type: 'chance' },
       { id: 37, name: 'বনানী', type: 'property', color: '#15803d', price: 350, mortgage: 175, houseCost: 200, rents: [35, 175, 500, 1100, 1300, 1500] },
-      { id: 38, name: 'কর পরিশোধ', type: 'tax', amount: 100 },
+      { id: 38, name: 'কর পরিশোধ', shortName: 'কর', type: 'tax', amount: 100 },
       { id: 39, name: 'গুলশান', type: 'property', color: '#15803d', price: 400, mortgage: 200, houseCost: 200, rents: [50, 200, 600, 1400, 1700, 2000] }
     ];
 
@@ -2023,63 +1260,76 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       { id: 16, text: 'জেলখানায় যেতে হবে। “যাত্রা শুরু” অতিক্রম করতে পারবে না, ব্যাংক থেকে ২০০/- টাকাও সংগ্রহ করা যাবে না।', action: 'goToJail' }
     ];
 
-    const STORAGE_KEY = 'dhoni_hobar_mojar_khela_v1';
-    const DICE_FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-
     /* ============================================================
-       2. STATE MANAGEMENT & PERMANENT LOCALSTORAGE AUTO-SAVE
+       2. PERMANENT STATE MANAGEMENT (localStorage)
        ============================================================ */
+    const STORAGE_KEY = 'dhoni_hobar_mojar_khela_v1';
+
     function createDefaultState() {
       return {
+        bankBalance: 20000,
+        bankSavedCapital: 20000,
         activePlayerCount: 4,
         currentTurn: 0,
         hasRolled: false,
         consecutiveDoubles: 0,
         lastDice: [1, 1],
         soundEnabled: true,
-        bankBalance: 20000,
-        bankSavedCapital: 20000,
         players: [
-          { id: 0, name: 'খেলোয়াড় ১', color: '#ef4444', short: '১', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
-          { id: 1, name: 'খেলোয়াড় ২', color: '#3b82f6', short: '২', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
-          { id: 2, name: 'খেলোয়াড় ৩', color: '#22c55e', short: '৩', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
-          { id: 3, name: 'খেলোয়াড় ৪', color: '#eab308', short: '৪', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 }
+          { id: 0, name: 'খেলোয়াড় ১', short: '১', color: '#ef4444', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
+          { id: 1, name: 'খেলোয়াড় ২', short: '২', color: '#3b82f6', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
+          { id: 2, name: 'খেলোয়াড় ৩', short: '৩', color: '#22c55e', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
+          { id: 3, name: 'খেলোয়াড় ৪', short: '৪', color: '#eab308', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 }
         ],
-        /* propertyState[spaceId] = { owner: null | 0..3, houses: 0..N, hotels: 0..N, mortgaged: false } */
         propertyState: {},
         history: []
       };
     }
 
-    let state = loadState();
-    let isAnimating = false;
-    let storeFilter = 'all';
-    let storeBuyerId = 0;
-
     function loadState() {
+      const def = createDefaultState();
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return createDefaultState();
+        if (!raw) return def;
         const parsed = JSON.parse(raw);
-        const def = createDefaultState();
-        return {
+        if (!parsed || !Array.isArray(parsed.players) || parsed.players.length !== 4) return def;
+
+        const merged = {
           ...def,
           ...parsed,
-          players: (parsed.players && parsed.players.length === 4) ? parsed.players.map((p, i) => ({ ...def.players[i], ...p })) : def.players,
-          propertyState: parsed.propertyState || {},
+          players: def.players.map((dp, idx) => ({ ...dp, ...(parsed.players[idx] || {}) })),
+          propertyState: parsed.propertyState && typeof parsed.propertyState === 'object' ? parsed.propertyState : {},
           history: Array.isArray(parsed.history) ? parsed.history : []
         };
+
+        if (typeof merged.bankSavedCapital !== 'number') {
+          merged.bankSavedCapital = Math.max(20000, merged.bankBalance || 20000);
+        }
+        merged.players.forEach(p => {
+          if (typeof p.savedCapital !== 'number') p.savedCapital = Math.max(1500, p.money || 1500);
+        });
+        Object.keys(merged.propertyState).forEach(k => {
+          const ps = merged.propertyState[k];
+          if (ps && typeof ps.hotels !== 'number') {
+            ps.hotels = ps.hotel ? 1 : 0;
+            delete ps.hotel;
+          }
+        });
+        return merged;
       } catch (e) {
-        return createDefaultState();
+        return def;
       }
     }
+
+    let state = loadState();
+    let isAnimating = false;
+    let storeBuyerId = state.currentTurn || 0;
+    let storeFilter = 'all';
 
     function saveState() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (e) {
-        console.warn('localStorage save failed', e);
-      }
+      } catch (e) {}
     }
 
     function getPropState(spaceId) {
@@ -2096,58 +1346,99 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
     function logHistory(text) {
       const now = new Date();
-      const time = now.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' });
-      state.history.unshift({ text, time });
-      if (state.history.length > 80) state.history.pop();
-      saveState();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      state.history.unshift({ text, time: `${toBn(hh)}:${toBn(mm)}` });
+      if (state.history.length > 60) state.history.length = 60;
     }
 
     /* ============================================================
-       3. HELPERS & WEB AUDIO SOUND EFFECTS
+       3. OFFLINE SOUND, SVG DICE & UI HELPERS
        ============================================================ */
     let audioCtx = null;
-
     function playTone(type) {
       if (!state.soundEnabled) return;
       try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx) audioCtx = new AC();
         if (audioCtx.state === 'suspended') audioCtx.resume();
-        const now = audioCtx.currentTime;
+
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.connect(gain);
         gain.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
 
-        if (type === 'coin') {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(880, now);
-          osc.frequency.exponentialRampToValueAtTime(1320, now + 0.09);
-          gain.gain.setValueAtTime(0.12, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-          osc.start(now);
-          osc.stop(now + 0.22);
-        } else if (type === 'dice') {
+        if (type === 'dice') {
           osc.type = 'triangle';
           osc.frequency.setValueAtTime(220 + Math.random() * 180, now);
-          gain.gain.setValueAtTime(0.09, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-          osc.start(now);
-          osc.stop(now + 0.06);
-        } else if (type === 'step') {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(420, now);
-          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.setValueAtTime(0.08, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
           osc.start(now);
-          osc.stop(now + 0.05);
+          osc.stop(now + 0.055);
+        } else if (type === 'step') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(480, now);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now);
+          osc.stop(now + 0.065);
+        } else if (type === 'coin') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(740, now);
+          osc.frequency.setValueAtTime(1040, now + 0.06);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.start(now);
+          osc.stop(now + 0.19);
         } else if (type === 'alert') {
           osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(260, now);
-          osc.frequency.linearRampToValueAtTime(180, now + 0.18);
+          osc.frequency.setValueAtTime(200, now);
+          osc.frequency.linearRampToValueAtTime(130, now + 0.22);
           gain.gain.setValueAtTime(0.08, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
           osc.start(now);
-          osc.stop(now + 0.22);
+          osc.stop(now + 0.25);
+        }
+      } catch (e) {}
+    }
+
+    function renderDieSVG(n) {
+      const pips = {
+        1: [[50, 50]],
+        2: [[26, 26], [74, 74]],
+        3: [[26, 26], [50, 50], [74, 74]],
+        4: [[26, 26], [74, 26], [26, 74], [74, 74]],
+        5: [[26, 26], [74, 26], [50, 50], [26, 74], [74, 74]],
+        6: [[26, 22], [74, 22], [26, 50], [74, 50], [26, 78], [74, 78]]
+      }[n] || [[50, 50]];
+      const color = n === 1 ? '#dc2626' : '#0f172a';
+      const r = n === 1 ? 13 : 9.5;
+      const circles = pips.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>`).join('');
+      return `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-label="${toBn(n)}">${circles}</svg>`;
+    }
+
+    function applySafeAreaFallback() {
+      try {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none;';
+        document.body.appendChild(probe);
+        const topInset = probe.getBoundingClientRect().height;
+        probe.style.height = 'env(safe-area-inset-bottom,0px)';
+        const bottomInset = probe.getBoundingClientRect().height;
+        document.body.removeChild(probe);
+
+        const isAndroidWebView = !!(window.Capacitor || /; wv\)/i.test(navigator.userAgent));
+        if (topInset > 0) {
+          document.documentElement.style.setProperty('--safe-top', topInset + 'px');
+        } else if (isAndroidWebView) {
+          document.documentElement.style.setProperty('--safe-top', '30px');
+        }
+        if (bottomInset > 0) {
+          document.documentElement.style.setProperty('--safe-bottom', bottomInset + 'px');
+        } else if (isAndroidWebView) {
+          document.documentElement.style.setProperty('--safe-bottom', '14px');
         }
       } catch (e) {}
     }
@@ -2248,7 +1539,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         div.innerHTML = `
           ${bandHtml}
           <div class="space-content">
-            <div class="space-name">${sp.name}</div>
+            <div class="space-name">${sp.shortName || sp.name}</div>
             ${iconHtml}
             ${priceHtml}
           </div>
@@ -2349,15 +1640,15 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     }
 
     function renderDiceBar() {
-      document.getElementById('die1').textContent = DICE_FACES[state.lastDice[0] - 1];
-      document.getElementById('die2').textContent = DICE_FACES[state.lastDice[1] - 1];
+      document.getElementById('die1').innerHTML = renderDieSVG(state.lastDice[0]);
+      document.getElementById('die2').innerHTML = renderDieSVG(state.lastDice[1]);
       const cur = state.players[state.currentTurn];
       const sp = SPACES[cur.pos];
       const rollBtn = document.getElementById('rollBtn');
       rollBtn.disabled = isAnimating || state.hasRolled;
       document.getElementById('turnStatus').innerHTML = `
-        <span><b style="color:${cur.color}">●</b> ${cur.name}-এর চাল • অবস্থান: <b>${sp.name}</b></span>
-        <span class="saved-badge" style="padding:2px 6px;font-size:10px;">✓ স্থায়ীভাবে সেভ</span>
+        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b style="color:${cur.color}">●</b> ${cur.name}-এর চাল • <b>${sp.name}</b></span>
+        <span class="saved-badge" style="padding:2px 7px;font-size:10px;">✓ স্থায়ী সেভ</span>
       `;
     }
 
@@ -2422,8 +1713,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
       let ticks = 0;
       const interval = setInterval(() => {
-        d1El.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
-        d2El.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
+        d1El.innerHTML = renderDieSVG(Math.floor(Math.random() * 6) + 1);
+        d2El.innerHTML = renderDieSVG(Math.floor(Math.random() * 6) + 1);
         playTone('dice');
         ticks++;
         if (ticks >= 8) {
@@ -3363,328 +2654,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     }
 
     /* ============================================================
-       15. ALL CODE DOWNLOADER (1-CLICK ZIP + INDIVIDUAL + COPY)
-       ============================================================ */
-    const CRC32_TABLE = (() => {
-      const t = new Uint32Array(256);
-      for (let i = 0; i < 256; i++) {
-        let c = i;
-        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-        t[i] = c >>> 0;
-      }
-      return t;
-    })();
-
-    function calcCrc32(bytes) {
-      let c = 0xFFFFFFFF;
-      for (let i = 0; i < bytes.length; i++) {
-        c = CRC32_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
-      }
-      return (c ^ 0xFFFFFFFF) >>> 0;
-    }
-
-    function createZipBlob(fileList) {
-      const enc = new TextEncoder();
-      const localParts = [];
-      const cdParts = [];
-      let offset = 0;
-
-      fileList.forEach(file => {
-        const nameBytes = enc.encode(file.path);
-        const dataBytes = enc.encode(file.content);
-        const crc = calcCrc32(dataBytes);
-
-        // Local File Header (30 bytes)
-        const lh = new ArrayBuffer(30);
-        const lhv = new DataView(lh);
-        lhv.setUint32(0, 0x04034b50, true);
-        lhv.setUint16(4, 20, true);
-        lhv.setUint16(6, 0x0800, true); // UTF-8 flag
-        lhv.setUint16(8, 0, true);      // Store (no compression)
-        lhv.setUint16(10, 0, true);
-        lhv.setUint16(12, 0x5998, true);
-        lhv.setUint32(14, crc, true);
-        lhv.setUint32(18, dataBytes.length, true);
-        lhv.setUint32(22, dataBytes.length, true);
-        lhv.setUint16(26, nameBytes.length, true);
-        lhv.setUint16(28, 0, true);
-
-        localParts.push(new Uint8Array(lh), nameBytes, dataBytes);
-
-        // Central Directory Header (46 bytes)
-        const cd = new ArrayBuffer(46);
-        const cdv = new DataView(cd);
-        cdv.setUint32(0, 0x02014b50, true);
-        cdv.setUint16(4, 20, true);
-        cdv.setUint16(6, 20, true);
-        cdv.setUint16(8, 0x0800, true);
-        cdv.setUint16(10, 0, true);
-        cdv.setUint16(12, 0, true);
-        cdv.setUint16(14, 0x5998, true);
-        cdv.setUint32(16, crc, true);
-        cdv.setUint32(20, dataBytes.length, true);
-        cdv.setUint32(24, dataBytes.length, true);
-        cdv.setUint16(28, nameBytes.length, true);
-        cdv.setUint16(30, 0, true);
-        cdv.setUint16(32, 0, true);
-        cdv.setUint16(34, 0, true);
-        cdv.setUint16(36, 0, true);
-        cdv.setUint32(38, 0, true);
-        cdv.setUint32(42, offset, true);
-
-        cdParts.push(new Uint8Array(cd), nameBytes);
-        offset += 30 + nameBytes.length + dataBytes.length;
-      });
-
-      const cdSize = cdParts.reduce((s, p) => s + p.length, 0);
-
-      // End of Central Directory (22 bytes)
-      const eocd = new ArrayBuffer(22);
-      const ev = new DataView(eocd);
-      ev.setUint32(0, 0x06054b50, true);
-      ev.setUint16(4, 0, true);
-      ev.setUint16(6, 0, true);
-      ev.setUint16(8, fileList.length, true);
-      ev.setUint16(10, fileList.length, true);
-      ev.setUint32(12, cdSize, true);
-      ev.setUint32(16, offset, true);
-      ev.setUint16(20, 0, true);
-
-      return new Blob([...localParts, ...cdParts, new Uint8Array(eocd)], { type: 'application/zip' });
-    }
-
-    function getCleanIndexHtml() {
-      const clone = document.documentElement.cloneNode(true);
-      const modal = clone.querySelector('#modalBackdrop');
-      if (modal) modal.classList.remove('open');
-      const modalBody = clone.querySelector('#modalBody');
-      if (modalBody) modalBody.innerHTML = '';
-      const toast = clone.querySelector('#toastBox');
-      if (toast) { toast.classList.remove('show'); toast.textContent = ''; }
-      const hud = clone.querySelector('#playersHud');
-      if (hud) hud.innerHTML = '';
-      clone.querySelectorAll('.space').forEach(el => el.remove());
-      return '<!DOCTYPE html>\n' + clone.outerHTML;
-    }
-
-    function getPackageFiles() {
-      return [
-        {
-          id: 'index',
-          label: 'www/index.html',
-          downloadName: 'index.html',
-          desc: 'সম্পূর্ণ গেম কোড (HTML + CSS + JS, 100% Offline)',
-          path: 'www/index.html',
-          content: getCleanIndexHtml()
-        },
-        {
-          id: 'package',
-          label: 'package.json',
-          downloadName: 'package.json',
-          desc: 'Capacitor Android ডিপেন্ডেন্সি ফাইল',
-          path: 'package.json',
-          content: JSON.stringify({
-            name: 'dhoni-hobar-mojar-khela',
-            version: '1.0.0',
-            description: 'ধনী হবার মজার খেলা - Traditional Bangladeshi Board Game',
-            private: true,
-            scripts: {
-              'cap:add': 'npx cap add android',
-              'cap:sync': 'npx cap sync android'
-            },
-            dependencies: {
-              '@capacitor/android': '^7.0.0',
-              '@capacitor/core': '^7.0.0'
-            },
-            devDependencies: {
-              '@capacitor/cli': '^7.0.0'
-            }
-          }, null, 2) + '\n'
-        },
-        {
-          id: 'capacitor',
-          label: 'capacitor.config.json',
-          downloadName: 'capacitor.config.json',
-          desc: 'Android অ্যাপের নাম ও প্যাকেজ আইডি',
-          path: 'capacitor.config.json',
-          content: JSON.stringify({
-            appId: 'com.bd.dhonihobarmojarkhela',
-            appName: 'ধনী হবার মজার খেলা',
-            webDir: 'www',
-            android: {
-              allowMixedContent: true
-            }
-          }, null, 2) + '\n'
-        },
-        {
-          id: 'workflow',
-          label: '.github/workflows/build-apk.yml',
-          downloadName: 'build-apk.yml',
-          desc: 'GitHub Actions অটোমেটিক APK বিল্ড ফাইল',
-          path: '.github/workflows/build-apk.yml',
-          content: [
-            'name: Build Android APK',
-            '',
-            'on:',
-            '  push:',
-            '    branches: [ main, master ]',
-            '  workflow_dispatch:',
-            '',
-            'jobs:',
-            '  build-apk:',
-            '    runs-on: ubuntu-latest',
-            '',
-            '    steps:',
-            '      - name: Checkout Repository',
-            '        uses: actions/checkout@v4',
-            '',
-            '      - name: Setup Node.js 20',
-            '        uses: actions/setup-node@v4',
-            '        with:',
-            '          node-version: \'20\'',
-            '',
-            '      - name: Setup Java 21',
-            '        uses: actions/setup-java@v4',
-            '        with:',
-            '          distribution: \'temurin\'',
-            '          java-version: \'21\'',
-            '',
-            '      - name: Install Dependencies',
-            '        run: npm install',
-            '',
-            '      - name: Add Android Platform',
-            '        run: |',
-            '          if [ ! -d "android" ]; then',
-            '            npx cap add android',
-            '          fi',
-            '',
-            '      - name: Sync Web Files to Android',
-            '        run: npx cap sync android',
-            '',
-            '      - name: Build Debug APK',
-            '        working-directory: android',
-            '        run: |',
-            '          chmod +x gradlew',
-            '          ./gradlew assembleDebug',
-            '',
-            '      - name: Upload APK for Download',
-            '        uses: actions/upload-artifact@v4',
-            '        with:',
-            '          name: Dhoni-Hobar-Mojar-Khela-APK',
-            '          path: android/app/build/outputs/apk/debug/app-debug.apk',
-            '          retention-days: 30',
-            ''
-          ].join('\n')
-        }
-      ];
-    }
-
-    function triggerDownloadBlob(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => {
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      }, 600);
-    }
-
-    function downloadFullZipPackage() {
-      try {
-        const files = getPackageFiles();
-        files.push({
-          path: 'README.md',
-          content: '# ধনী হবার মজার খেলা (Offline Android APK Package)\n\n1. Upload all files to your GitHub repository.\n2. Open the **Actions** tab and run **Build Android APK**.\n3. Download `Dhoni-Hobar-Mojar-Khela-APK` from Artifacts and install `app-debug.apk`.\n'
-        });
-        const zipBlob = createZipBlob(files);
-        triggerDownloadBlob(zipBlob, 'dhoni-hobar-mojar-khela-github-apk.zip');
-        playTone('coin');
-        showToast('📦 সম্পূর্ণ GitHub APK প্যাকেজ (.zip) ডাউনলোড শুরু হয়েছে!');
-      } catch (e) {
-        showToast('⚠️ ডাউনলোডে সমস্যা হয়েছে, নিচে থেকে আলাদা ফাইল কপি করুন।');
-      }
-    }
-
-    function downloadSinglePackageFile(fileId) {
-      const f = getPackageFiles().find(item => item.id === fileId);
-      if (!f) return;
-      const mime = fileId === 'index' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
-      triggerDownloadBlob(new Blob([f.content], { type: mime }), f.downloadName);
-      playTone('coin');
-      showToast(`📥 ${f.downloadName} ডাউনলোড শুরু হয়েছে!`);
-    }
-
-    function copySinglePackageFile(fileId) {
-      const f = getPackageFiles().find(item => item.id === fileId);
-      if (!f) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(f.content).then(() => {
-          playTone('coin');
-          showToast(`📋 ${f.label} কোড কপি হয়েছে!`);
-        }).catch(() => fallbackCopyCode(f));
-      } else {
-        fallbackCopyCode(f);
-      }
-    }
-
-    function fallbackCopyCode(f) {
-      const box = document.getElementById('codePreviewArea');
-      if (box) {
-        box.value = f.content;
-        box.style.display = 'block';
-        box.focus();
-        box.select();
-        try {
-          document.execCommand('copy');
-          showToast(`📋 ${f.label} কোড কপি হয়েছে!`);
-        } catch (e) {
-          showToast('নিচের বক্স থেকে সিলেক্ট করে কপি করুন');
-        }
-      }
-    }
-
-    function openDownloadPackageModal() {
-      const files = getPackageFiles();
-      const filesHtml = files.map(f => `
-        <div class="item-card">
-          <div class="item-head">
-            <div style="min-width:0;">
-              <div style="font-size:13px;font-weight:800;color:#fde047;word-break:break-all;">📄 ${f.label}</div>
-              <div style="font-size:11px;color:#94a3b8;">${f.desc}</div>
-            </div>
-          </div>
-          <div class="row-btns">
-            <button class="btn btn-blue" style="flex:1;padding:7px;font-size:12px;" onclick="downloadSinglePackageFile('${f.id}')">⬇️ ডাউনলোড</button>
-            <button class="btn btn-slate" style="flex:1;padding:7px;font-size:12px;" onclick="copySinglePackageFile('${f.id}')">📋 কোড কপি</button>
-          </div>
-        </div>
-      `).join('');
-
-      openModal('📥 সব কোড ডাউনলোড (GitHub APK)', `
-        <div class="info-box" style="border-color:#22c55e;text-align:center;">
-          <div style="font-size:13px;font-weight:800;color:#4ade80;margin-bottom:6px;">
-            ✅ 100% Offline • 32-bit ও 64-bit সাপোর্টেড
-          </div>
-          <button class="btn btn-green" style="width:100%;padding:12px;font-size:14px;" onclick="downloadFullZipPackage()">
-            📦 একসাথে সব ফাইল ডাউনলোড (.ZIP)
-          </button>
-          <div style="font-size:11px;color:#cbd5e1;margin-top:6px;">
-            এই ZIP-এ <b>www/index.html</b>, <b>package.json</b>, <b>capacitor.config.json</b> ও <b>build-apk.yml</b> সাজানো অবস্থায় থাকবে।
-          </div>
-        </div>
-
-        <div style="font-size:12px;font-weight:800;color:#cbd5e1;">অথবা আলাদা আলাদা ফাইল ডাউনলোড / কপি করুন:</div>
-        ${filesHtml}
-
-        <textarea id="codePreviewArea" class="code-preview" style="display:none;" readonly></textarea>
-      `);
-    }
-
-    /* ============================================================
-       16. MANUAL STEP MOVE, HISTORY & SETTINGS/RESET
+       15. MANUAL STEP MOVE, HISTORY & SETTINGS/RESET
        ============================================================ */
     function openManualStepModal() {
       const p = state.players[state.currentTurn];
@@ -3712,8 +2682,6 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
 
     function openSettingsModal() {
       openModal('⚙️ সেটিংস ও খেলোয়াড়', `
-        <button class="btn btn-green" onclick="openDownloadPackageModal()">📥 সব কোড ডাউনলোড (ZIP / GitHub APK)</button>
-
         <div class="field-group">
           <label class="field-label">কতজন খেলোয়াড় খেলবে?</label>
           <select class="select-ctrl" id="setPlayerCount">
@@ -3794,12 +2762,13 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     }
 
     /* ============================================================
-       17. INITIALIZATION
+       16. INITIALIZATION
        ============================================================ */
     window.onload = function () {
+      applySafeAreaFallback();
       buildBoardDOM();
       renderAll();
     };
   </script>
-
-</body></html>
+</body>
+</html>
