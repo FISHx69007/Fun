@@ -1,0 +1,3805 @@
+<!DOCTYPE html>
+<html lang="bn"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#b91c1c">
+  <title>ধনী হবার মজার খেলা</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #334155;
+      --card-bg: #fffdf7;
+      --text: #f8fafc;
+      --text-dark: #1e293b;
+      --accent: #f59e0b;
+      --green: #16a34a;
+      --red: #dc2626;
+      --blue: #2563eb;
+      --border: #475569;
+      --p0: #ef4444;
+      --p1: #3b82f6;
+      --p2: #22c55e;
+      --p3: #eab308;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Noto Sans Bengali', 'Hind Siliguri', 'SolaimanLipi', 'Kalpurush', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+
+    input, select, button, textarea {
+      font-family: inherit;
+    }
+
+    /* App Layout */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      max-width: 720px;
+      margin: 0 auto;
+      padding-bottom: 76px;
+    }
+
+    /* Top Header */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 8px 8px;
+      background: linear-gradient(135deg, #991b1b, #b91c1c 60%, #d97706);
+      border-bottom: 2px solid #f59e0b;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #fef08a;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+      line-height: 1.1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .bank-pill {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1.5px solid #fbbf24;
+      color: #fde047;
+      padding: 4px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+
+    .icon-btn {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(255,255,255,0.25);
+      color: #fff;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .icon-btn.dl-btn {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      border-color: #86efac;
+    }
+
+    .icon-btn:active, .bank-pill:active {
+      transform: scale(0.94);
+    }
+
+    /* Player HUD Grid */
+    .players-hud {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      padding: 6px 8px;
+      background: #0f172a;
+    }
+
+    @media (min-width: 560px) {
+      .players-hud {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
+    .player-card {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      position: relative;
+      transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
+    }
+
+    .player-card.active {
+      border-color: #facc15;
+      box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 4px 12px rgba(0,0,0,0.4);
+      background: #273549;
+    }
+
+    .player-card.disabled {
+      opacity: 0.45;
+    }
+
+    .p-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .p-identity {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .p-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      flex-shrink: 0;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.5);
+    }
+
+    .p-name {
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .p-money-btn {
+      background: #16a34a;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .p-row-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .p-money {
+      font-weight: 800;
+      color: #4ade80;
+      font-size: 13px;
+    }
+
+    .p-meta {
+      font-size: 10px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Board Wrapper */
+    .board-container {
+      width: 100%;
+      padding: 4px 6px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .board-grid {
+      width: 100%;
+      max-width: 680px;
+      aspect-ratio: 1 / 1;
+      display: grid;
+      grid-template-columns: 1.35fr repeat(9, 1fr) 1.35fr;
+      grid-template-rows: 1.35fr repeat(9, 1fr) 1.35fr;
+      background: #111827;
+      border: 3px solid #f59e0b;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+      position: relative;
+    }
+
+    /* Board Spaces */
+    .space {
+      background: #fefce8;
+      color: #111827;
+      border: 0.5px solid #475569;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      text-align: center;
+      overflow: hidden;
+      cursor: pointer;
+      padding: 1px;
+    }
+
+    .space:active {
+      filter: brightness(0.92);
+    }
+
+    .space.corner {
+      background: #fee2e2;
+      justify-content: center;
+      padding: 2px;
+    }
+
+    .space.corner.go { background: linear-gradient(135deg, #fecaca, #fca5a5); }
+    .space.corner.jail { background: linear-gradient(135deg, #fef3c7, #fde68a); }
+    .space.corner.parking { background: linear-gradient(135deg, #dcfce7, #bbf7d0); }
+    .space.corner.gotojail { background: linear-gradient(135deg, #dbeafe, #bfdbfe); }
+
+    .space.special-chance { background: #ecfdf5; }
+    .space.special-chest { background: #fff7ed; }
+    .space.special-tax { background: #f1f5f9; }
+    .space.special-station { background: #eff6ff; }
+    .space.special-utility { background: #f0f9ff; }
+
+    /* Color Band Positioning */
+    .color-band {
+      position: absolute;
+      z-index: 1;
+    }
+
+    .pos-bottom .color-band { top: 0; left: 0; right: 0; height: 22%; border-bottom: 1px solid rgba(0,0,0,0.3); }
+    .pos-top .color-band { bottom: 0; left: 0; right: 0; height: 22%; border-top: 1px solid rgba(0,0,0,0.3); }
+    .pos-left .color-band { top: 0; bottom: 0; right: 0; width: 22%; border-left: 1px solid rgba(0,0,0,0.3); }
+    .pos-right .color-band { top: 0; bottom: 0; left: 0; width: 22%; border-right: 1px solid rgba(0,0,0,0.3); }
+
+    .space-content {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1px;
+    }
+
+    .pos-bottom .space-content { padding-top: 24%; }
+    .pos-top .space-content { padding-bottom: 24%; }
+    .pos-left .space-content { padding-right: 24%; }
+    .pos-right .space-content { padding-left: 24%; }
+
+    .space-name {
+      font-size: clamp(6px, 1.65vw, 10px);
+      font-weight: 800;
+      line-height: 1.05;
+      color: #0f172a;
+      word-break: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .space.corner .space-name {
+      font-size: clamp(7px, 2vw, 12px);
+    }
+
+    .space-icon {
+      font-size: clamp(9px, 2.5vw, 16px);
+      line-height: 1;
+    }
+
+    .space-price {
+      font-size: clamp(6px, 1.5vw, 9.5px);
+      font-weight: 700;
+      color: #b91c1c;
+      line-height: 1;
+    }
+
+    /* Owner Dot & Houses */
+    .owner-dot {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1px solid #fff;
+      z-index: 5;
+      box-shadow: 0 0 2px rgba(0,0,0,0.8);
+    }
+
+    .pos-bottom .owner-dot { top: 2px; right: 2px; }
+    .pos-top .owner-dot { bottom: 2px; right: 2px; }
+    .pos-left .owner-dot { top: 2px; right: 2px; }
+    .pos-right .owner-dot { top: 2px; left: 2px; }
+
+    .buildings-badge {
+      position: absolute;
+      z-index: 5;
+      font-size: clamp(6px, 1.5vw, 9px);
+      line-height: 1;
+      background: rgba(255,255,255,0.92);
+      border-radius: 3px;
+      padding: 1px 2px;
+      font-weight: 800;
+      color: #15803d;
+      max-width: 92%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .buildings-badge.hotel-badge {
+      background: linear-gradient(135deg, #dc2626, #b91c1c);
+      color: #fef08a;
+      border: 1px solid #facc15;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.55);
+    }
+
+    .pos-bottom .buildings-badge { top: 1px; left: 1px; }
+    .pos-top .buildings-badge { bottom: 1px; left: 1px; }
+    .pos-left .buildings-badge { bottom: 1px; right: 1px; }
+    .pos-right .buildings-badge { bottom: 1px; left: 1px; }
+
+    .mortgaged-tag {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 118, 110, 0.35);
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    /* Tokens Layer inside Space */
+    .tokens-wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      z-index: 10;
+      pointer-events: none;
+      padding: 2px;
+    }
+
+    .token {
+      width: clamp(11px, 3.2vw, 18px);
+      height: clamp(11px, 3.2vw, 18px);
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.7), inset 0 2px 3px rgba(255,255,255,0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(6px, 1.7vw, 9px);
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 1px 1px rgba(0,0,0,0.8);
+      transition: transform 0.2s ease;
+    }
+
+    .token.active-token {
+      transform: scale(1.22);
+      box-shadow: 0 0 0 2px #facc15, 0 3px 6px rgba(0,0,0,0.8);
+    }
+
+    /* Center Panel */
+    .board-center {
+      grid-column: 2 / 11;
+      grid-row: 2 / 11;
+      background:
+        repeating-conic-gradient(
+          from 0deg,
+          rgba(254, 240, 138, 0.35) 0deg 10deg,
+          rgba(234, 88, 12, 0.25) 10deg 20deg
+        ),
+        radial-gradient(circle at center, #38bdf8 0%, #2563eb 24%, #facc15 48%, #f97316 74%, #dc2626 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6%;
+      position: relative;
+      overflow: hidden;
+      border: 2px solid #92400e;
+    }
+
+    .center-header {
+      text-align: center;
+      z-index: 2;
+      width: 100%;
+    }
+
+    .center-govt {
+      display: inline-block;
+      background: #fef08a;
+      color: #7f1d1d;
+      font-size: clamp(6.5px, 1.8vw, 11px);
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1.5px solid #991b1b;
+      margin-bottom: 3px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+
+    .center-title {
+      font-size: clamp(14px, 4.4vw, 30px);
+      font-weight: 900;
+      color: #fef08a;
+      text-shadow:
+        -1.5px -1.5px 0 #14532d,
+         1.5px -1.5px 0 #14532d,
+        -1.5px  1.5px 0 #14532d,
+         1.5px  1.5px 0 #14532d,
+         0 3px 6px rgba(0,0,0,0.7);
+      line-height: 1.1;
+      margin: 0;
+    }
+
+    .center-middle {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      flex: 1;
+      position: relative;
+      z-index: 2;
+    }
+
+    .center-dice-svg {
+      width: clamp(54px, 18vw, 115px);
+      height: auto;
+      filter: drop-shadow(0 5px 8px rgba(0,0,0,0.5));
+    }
+
+    .deck-card {
+      position: absolute;
+      width: clamp(46px, 15vw, 94px);
+      padding: 4px 5px;
+      border-radius: 6px;
+      text-align: center;
+      cursor: pointer;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.45);
+      border: 2px solid #fff;
+      transition: transform 0.15s;
+      z-index: 3;
+    }
+
+    .deck-card:active {
+      transform: scale(0.93);
+    }
+
+    .deck-chest {
+      top: 4%;
+      left: 2%;
+      background: linear-gradient(135deg, #ea580c, #f97316);
+      color: #fff;
+      transform: rotate(-10deg);
+    }
+
+    .deck-chance {
+      bottom: 4%;
+      right: 2%;
+      background: linear-gradient(135deg, #15803d, #22c55e);
+      color: #fff;
+      transform: rotate(-10deg);
+    }
+
+    .deck-title {
+      font-size: clamp(7px, 2vw, 11px);
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .deck-sub {
+      font-size: clamp(6px, 1.5vw, 9px);
+      opacity: 0.9;
+    }
+
+    /* Dice & Turn Control Bar */
+    .dice-bar {
+      margin: 4px 8px 6px;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dice-visuals {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .die-face {
+      width: 38px;
+      height: 38px;
+      background: #fff;
+      color: #0f172a;
+      border-radius: 8px;
+      border: 2px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 900;
+      box-shadow: inset 0 -2px 4px rgba(0,0,0,0.15), 0 2px 5px rgba(0,0,0,0.4);
+    }
+
+    .die-face.rolling {
+      animation: diceShake 0.14s infinite alternate;
+    }
+
+    @keyframes diceShake {
+      from { transform: rotate(-10deg) scale(1.06); }
+      to { transform: rotate(10deg) scale(0.95); }
+    }
+
+    .dice-btns {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      justify-content: flex-end;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 9px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: transform 0.12s, filter 0.12s;
+    }
+
+    .btn:active { transform: scale(0.95); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-roll {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #fff;
+      box-shadow: 0 3px 10px rgba(234, 88, 12, 0.45);
+      flex: 1;
+      max-width: 170px;
+    }
+
+    .btn-next {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+    }
+
+    .btn-step {
+      background: #334155;
+      color: #e2e8f0;
+      border: 1px solid #64748b;
+      padding: 9px 9px;
+      font-size: 12px;
+    }
+
+    .btn-green { background: linear-gradient(135deg, #16a34a, #15803d); color: #fff; }
+    .btn-red { background: linear-gradient(135deg, #dc2626, #b91c1c); color: #fff; }
+    .btn-amber { background: linear-gradient(135deg, #d97706, #b45309); color: #fff; }
+    .btn-blue { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; }
+    .btn-slate { background: #334155; color: #f8fafc; border: 1px solid #475569; }
+
+    .turn-status {
+      width: 100%;
+      font-size: 12px;
+      color: #fde047;
+      background: rgba(15, 23, 42, 0.6);
+      padding: 5px 8px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    /* Bottom Action Dock */
+    .bottom-dock {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 720px;
+      background: rgba(15, 23, 42, 0.97);
+      border-top: 2px solid #f59e0b;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 2px;
+      padding: 5px 4px 7px;
+      z-index: 50;
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.6);
+    }
+
+    .dock-btn {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #f8fafc;
+      padding: 5px 2px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+    }
+
+    .dock-btn:active {
+      background: #334155;
+      transform: scale(0.95);
+    }
+
+    .dock-ico { font-size: 17px; line-height: 1; }
+    .dock-lbl { font-size: 10px; font-weight: 700; line-height: 1.05; text-align: center; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(3px);
+      z-index: 100;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    @media (min-width: 520px) {
+      .modal-backdrop { align-items: center; }
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      width: 100%;
+      max-width: 520px;
+      max-height: 88vh;
+      background: #1e293b;
+      border: 2px solid #f59e0b;
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.75);
+      animation: popUp 0.18s ease-out;
+    }
+
+    @keyframes popUp {
+      from { transform: translateY(20px) scale(0.97); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    .modal-header {
+      padding: 11px 14px;
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      border-bottom: 1px solid #334155;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #fde047;
+      margin: 0;
+    }
+
+    .modal-close {
+      background: #334155;
+      color: #fff;
+      border: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .modal-body {
+      padding: 12px 14px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Form Controls */
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+    }
+
+    .input-ctrl, .select-ctrl {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1.5px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      outline: none;
+    }
+
+    .input-ctrl:focus, .select-ctrl:focus {
+      border-color: #f59e0b;
+    }
+
+    .code-preview {
+      width: 100%;
+      height: 150px;
+      background: #020617;
+      color: #86efac;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px;
+      font-family: monospace;
+      font-size: 11px;
+      resize: vertical;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: #fde047;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .chip:active { background: #334155; }
+
+    .tabs-row {
+      display: flex;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px;
+      border-radius: 10px;
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 7px 6px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: #f59e0b;
+      color: #0f172a;
+    }
+
+    .saved-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(22, 163, 74, 0.2);
+      border: 1px solid #22c55e;
+      color: #4ade80;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .info-box {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 13px;
+    }
+
+    /* Authentic Bengali Deed (দলিল) Card Styling */
+    .deed-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+
+    .deed-card {
+      background: #fffdf5;
+      color: #111827;
+      border: 2px solid #94a3b8;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+    }
+
+    .deed-card.mortgage-side {
+      background: #99d5d2;
+      border-color: #0f766e;
+    }
+
+    .deed-header {
+      padding: 7px 8px;
+      text-align: center;
+      color: #fff;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    }
+
+    .deed-sub {
+      font-size: 10px;
+      font-weight: 700;
+      opacity: 0.95;
+    }
+
+    .deed-name {
+      font-size: 16px;
+      font-weight: 900;
+      line-height: 1.15;
+    }
+
+    .deed-body {
+      padding: 8px 10px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .deed-row {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px dashed #cbd5e1;
+      padding-bottom: 2px;
+    }
+
+    .deed-footer {
+      padding: 7px 8px;
+      background: #f1f5f9;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .deed-mortgage-box {
+      border: 2px solid #7f1d1d;
+      margin: 10px;
+      padding: 12px 8px;
+      text-align: center;
+      border-radius: 6px;
+      color: #7f1d1d;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .owner-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    /* List Item Cards (Hotel, Sell, History, Download) */
+    .item-card {
+      background: #0f172a;
+      border: 1.5px solid #334155;
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .color-swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      display: inline-block;
+      vertical-align: middle;
+      margin-right: 5px;
+      border: 1px solid #fff;
+    }
+
+    .row-btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* Toast Notification */
+    .toast-box {
+      position: fixed;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: rgba(15, 23, 42, 0.96);
+      color: #fde047;
+      border: 1.5px solid #f59e0b;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      z-index: 200;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      max-width: 92vw;
+      text-align: center;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.55);
+    }
+
+    .toast-box.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .history-item {
+      background: #0f172a;
+      border-left: 3px solid #f59e0b;
+      padding: 7px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand-title">🎲 ধনী হবার মজার খেলা</div>
+      <div class="top-actions">
+        <button class="bank-pill" onclick="openBankModal()" title="ব্যাংক ভল্ট">
+          🏦 <span id="hdrBankBalance">৳২০,০০০</span>
+        </button>
+        <button class="icon-btn dl-btn" onclick="openDownloadPackageModal()" title="সব কোড ডাউনলোড (ZIP / GitHub)">📥</button>
+        <button class="icon-btn" id="soundBtn" onclick="toggleSound()" title="সাউন্ড">🔊</button>
+        <button class="icon-btn" onclick="openHistoryModal()" title="লেনদেনের তালিকা">📜</button>
+        <button class="icon-btn" onclick="openSettingsModal()" title="সেটিংস ও রিসেট">⚙️</button>
+      </div>
+    </header>
+
+    <!-- 4 Player HUD Cards -->
+    <section class="players-hud" id="playersHud"></section>
+
+    <!-- Authentic 40-Space Board -->
+    <main class="board-container">
+      <div class="board-grid" id="boardGrid">
+        <!-- Center Starburst Panel -->
+        <div class="board-center">
+          <div class="center-header">
+            <div class="center-govt">গণপ্রজাতন্ত্রী বাংলাদেশ সরকারের অনুমোদিত</div>
+            <h1 class="center-title">ধনী হবার মজার খেলা</h1>
+          </div>
+
+          <div class="center-middle">
+            <!-- Top-Left Community Chest Deck -->
+            <div class="deck-card deck-chest" onclick="drawDeckCard('chest')">
+              <div class="deck-title">ভাগ্য পরীক্ষা</div>
+              <div class="deck-sub">ট্যাপ করুন</div>
+            </div>
+
+            <!-- Decorative 2 Dice SVG -->
+            <svg class="center-dice-svg" viewBox="0 0 140 100" xmlns="http://www.w3.org/2000/svg">
+              <!-- Left Die -->
+              <g transform="translate(12,24) rotate(-14 32 32)">
+                <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#1e293b" stroke-width="3"></rect>
+                <circle cx="18" cy="18" r="5" fill="#dc2626"></circle>
+                <circle cx="46" cy="18" r="5" fill="#dc2626"></circle>
+                <circle cx="32" cy="32" r="5" fill="#dc2626"></circle>
+                <circle cx="18" cy="46" r="5" fill="#dc2626"></circle>
+                <circle cx="46" cy="46" r="5" fill="#dc2626"></circle>
+              </g>
+              <!-- Right Die -->
+              <g transform="translate(66,12) rotate(12 32 32)">
+                <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#1e293b" stroke-width="3"></rect>
+                <circle cx="18" cy="18" r="5" fill="#0f172a"></circle>
+                <circle cx="46" cy="18" r="5" fill="#0f172a"></circle>
+                <circle cx="18" cy="32" r="5" fill="#0f172a"></circle>
+                <circle cx="46" cy="32" r="5" fill="#0f172a"></circle>
+                <circle cx="18" cy="46" r="5" fill="#0f172a"></circle>
+                <circle cx="46" cy="46" r="5" fill="#0f172a"></circle>
+              </g>
+            </svg>
+
+            <!-- Bottom-Right Chance Deck -->
+            <div class="deck-card deck-chance" onclick="drawDeckCard('chance')">
+              <div class="deck-title">সুযোগ গ্রহণ</div>
+              <div class="deck-sub">ট্যাপ করুন</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Dice & Turn Control Bar -->
+    <section class="dice-bar">
+      <div class="dice-visuals">
+        <div class="die-face" id="die1">⚅</div>
+        <div class="die-face" id="die2">⚂</div>
+      </div>
+      <div class="dice-btns">
+        <button class="btn btn-roll" id="rollBtn" onclick="rollDice()" disabled="">🎲 ছক্কা চালুন</button>
+        <button class="btn btn-next" id="nextTurnBtn" onclick="nextTurn()">পরের চাল ⏭</button>
+        <button class="btn btn-step" onclick="openManualStepModal()" title="নিজের ছক্কা দিয়ে ঘর সরান">👣</button>
+      </div>
+      <div class="turn-status" id="turnStatus">
+        <span><b style="color:#ef4444">●</b> খেলোয়াড় ১-এর চাল • অবস্থান: <b>বন্দর বাজার</b></span>
+        <span class="saved-badge" style="padding:2px 6px;font-size:10px;">✓ স্থায়ীভাবে সেভ</span>
+      </div>
+    </section>
+
+    <!-- 6-Button Bottom Action Dock -->
+    <nav class="bottom-dock">
+      <button class="dock-btn" onclick="openMoneyModal()">
+        <span class="dock-ico">💰</span>
+        <span class="dock-lbl">টাকা (+/-)</span>
+      </button>
+      <button class="dock-btn" onclick="openBankModal()">
+        <span class="dock-ico">🏦</span>
+        <span class="dock-lbl">ব্যাংক</span>
+      </button>
+      <button class="dock-btn" onclick="openCardStoreModal()">
+        <span class="dock-ico">🃏</span>
+        <span class="dock-lbl">কার্ড স্টোর</span>
+      </button>
+      <button class="dock-btn" onclick="openHotelStoreModal()">
+        <span class="dock-ico">🏨</span>
+        <span class="dock-lbl">হোটেল/বাড়ি</span>
+      </button>
+      <button class="dock-btn" onclick="openSendMoneyModal()">
+        <span class="dock-ico">💸</span>
+        <span class="dock-lbl">টাকা পাঠান</span>
+      </button>
+      <button class="dock-btn" onclick="openSellCardModal()">
+        <span class="dock-ico">🏷️</span>
+        <span class="dock-lbl">বিক্রি/বন্ধক</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Universal Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" onclick="backdropClick(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modalTitle">📥 সব কোড ডাউনলোড (GitHub APK)</h2>
+        <button class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast-box" id="toastBox"></div>
+
+  <script>
+    /* ============================================================
+       1. AUTHENTIC 40-SPACE TRADITIONAL BANGLADESHI BOARD DATA
+       ============================================================ */
+    const SPACES = [
+      { id: 0,  name: 'যাত্রা শুরু', type: 'go', sub: 'অতিক্রম করলে ৳২০০' },
+      { id: 1,  name: 'লামা বাজার', type: 'property', color: '#8d5524', price: 60, mortgage: 30, houseCost: 50, rents: [2, 10, 30, 90, 160, 250] },
+      { id: 2,  name: 'ভাগ্য পরীক্ষা', type: 'chest' },
+      { id: 3,  name: 'মীরা বাজার', type: 'property', color: '#8d5524', price: 60, mortgage: 30, houseCost: 50, rents: [4, 20, 60, 180, 320, 450] },
+      { id: 4,  name: 'আয় কর', type: 'tax', amount: 200 },
+      { id: 5,  name: 'সিলেট স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 6,  name: 'আম্বর খানা', type: 'property', color: '#eab308', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
+      { id: 7,  name: 'সুযোগ গ্রহণ', type: 'chance' },
+      { id: 8,  name: 'জিন্দা বাজার', type: 'property', color: '#eab308', price: 100, mortgage: 50, houseCost: 50, rents: [6, 30, 90, 270, 400, 550] },
+      { id: 9,  name: 'বন্দর বাজার', type: 'property', color: '#eab308', price: 120, mortgage: 60, houseCost: 50, rents: [8, 40, 100, 300, 450, 600] },
+      { id: 10, name: 'জেলখানা', type: 'jail', sub: 'ভিজিটর' },
+
+      { id: 11, name: 'আকুয়া', type: 'property', color: '#f97316', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
+      { id: 12, name: 'বিদ্যুৎ সুবিধা', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
+      { id: 13, name: 'নন্দী বাড়ী', type: 'property', color: '#f97316', price: 140, mortgage: 70, houseCost: 100, rents: [10, 50, 150, 450, 625, 750] },
+      { id: 14, name: 'কলেজ রোড', type: 'property', color: '#f97316', price: 160, mortgage: 80, houseCost: 100, rents: [12, 60, 180, 500, 700, 900] },
+      { id: 15, name: 'ময়মনসিংহ স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 16, name: 'পন্ডিত পাড়া', type: 'property', color: '#0ea5e9', price: 160, mortgage: 80, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
+      { id: 17, name: 'ভাগ্য পরীক্ষা', type: 'chest' },
+      { id: 18, name: 'কেওয়াট খালি', type: 'property', color: '#0ea5e9', price: 180, mortgage: 90, houseCost: 100, rents: [14, 70, 200, 550, 750, 950] },
+      { id: 19, name: 'বড় বাজার', type: 'property', color: '#0ea5e9', price: 200, mortgage: 100, houseCost: 100, rents: [16, 80, 220, 600, 800, 1000] },
+      { id: 20, name: 'বিশ্রামাগার', type: 'parking', sub: 'ফ্রি পার্কিং' },
+
+      { id: 21, name: 'বাটালি হিল', type: 'property', color: '#65a30d', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
+      { id: 22, name: 'সুযোগ গ্রহণ', type: 'chance' },
+      { id: 23, name: 'পাথর ঘাটা', type: 'property', color: '#65a30d', price: 220, mortgage: 110, houseCost: 150, rents: [18, 90, 250, 700, 875, 1050] },
+      { id: 24, name: 'মেহেদী বাগ', type: 'property', color: '#65a30d', price: 240, mortgage: 120, houseCost: 150, rents: [20, 100, 300, 750, 925, 1100] },
+      { id: 25, name: 'চট্টগ্রাম স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 26, name: 'লাল দিঘীর ময়দান', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
+      { id: 27, name: 'আগ্রাবাদ', type: 'property', color: '#f59e0b', price: 260, mortgage: 130, houseCost: 150, rents: [22, 110, 330, 800, 975, 1150] },
+      { id: 28, name: 'পানি সুবিধা', type: 'utility', color: '#0284c7', price: 150, mortgage: 75 },
+      { id: 29, name: 'কুলশী', type: 'property', color: '#f59e0b', price: 280, mortgage: 140, houseCost: 150, rents: [24, 120, 360, 850, 1025, 1200] },
+      { id: 30, name: 'জেলখানায় যাও', type: 'gotojail', sub: 'সরাসরি জেল' },
+
+      { id: 31, name: 'ওয়ারী', type: 'property', color: '#ec4899', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
+      { id: 32, name: 'মতিঝিল', type: 'property', color: '#ec4899', price: 300, mortgage: 150, houseCost: 200, rents: [26, 130, 390, 900, 1100, 1275] },
+      { id: 33, name: 'ভাগ্য পরীক্ষা', type: 'chest' },
+      { id: 34, name: 'ধানমন্ডি', type: 'property', color: '#ec4899', price: 320, mortgage: 160, houseCost: 200, rents: [28, 150, 450, 1000, 1200, 1400] },
+      { id: 35, name: 'ঢাকা স্টেশন', type: 'station', color: '#1e3a8a', price: 200, mortgage: 100, rents: [25, 50, 100, 200] },
+      { id: 36, name: 'সুযোগ গ্রহণ', type: 'chance' },
+      { id: 37, name: 'বনানী', type: 'property', color: '#15803d', price: 350, mortgage: 175, houseCost: 200, rents: [35, 175, 500, 1100, 1300, 1500] },
+      { id: 38, name: 'কর পরিশোধ', type: 'tax', amount: 100 },
+      { id: 39, name: 'গুলশান', type: 'property', color: '#15803d', price: 400, mortgage: 200, houseCost: 200, rents: [50, 200, 600, 1400, 1700, 2000] }
+    ];
+
+    /* Authentic 15-Card সুযোগ গ্রহণ (Chance) Deck */
+    const CHANCE_CARDS = [
+      { id: 1,  text: 'তিন ঘর পিছনে যেতে হবে।', action: 'moveBack', value: 3 },
+      { id: 2,  text: 'গুলশান ঘরে যেতে হবে।', action: 'moveTo', target: 39, passGo: false },
+      { id: 3,  text: 'আকুয়া ঘরে যেতে হবে। যদি “যাত্রা শুরু” অতিক্রম করে তবে ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'moveTo', target: 11, passGo: true },
+      { id: 5,  text: 'বাড়ির সামনে রাস্তা ঠিক করার জন্য কর ধার্য করা হল। প্রত্যেক বাড়ির জন্য ৪০/- টাকা, প্রত্যেক হোটেলের জন্য ১১৫/- টাকা ব্যাংকে দিতে হবে।', action: 'repairs', house: 40, hotel: 115 },
+      { id: 6,  text: 'বাড়ি এবং হোটেল সংস্কারের জন্য ব্যাংকে দিতে হবে। প্রত্যেক বাড়ির জন্য ২০/- টাকা, প্রত্যেক হোটেলের জন্য ১০০/- টাকা।', action: 'repairs', house: 20, hotel: 100 },
+      { id: 7,  text: 'বাড়ির তৈরির জন্য ব্যাংক হতে ১৫০/- টাকা ঋণ পাবে।', action: 'receiveBank', amount: 150 },
+      { id: 8,  text: 'ময়মনসিংহ স্টেশন ঘরে যেতে হবে। যদি “যাত্রা শুরু” অতিক্রম করে তবে ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'moveTo', target: 15, passGo: true },
+      { id: 9,  text: 'ব্যাংক লভ্যাংশ হিসাবে ৫০/- টাকা দিবে।', action: 'receiveBank', amount: 50 },
+      { id: 10, text: 'ব্যাংক কে স্কুল ফিস দিতে হবে ১৫০/- টাকা।', action: 'payBank', amount: 150 },
+      { id: 11, text: 'মদ্য পানের জন্য ব্যাংকে ২০/- টাকা জরিমানা দিতে হবে।', action: 'payBank', amount: 20 },
+      { id: 12, text: 'গাড়ি জোরে চালানোর জন্য ব্যাংকে ১৫/- টাকা জরিমানা দিতে হবে।', action: 'payBank', amount: 15 },
+      { id: 13, text: 'বিতর্ক প্রতিযোগিতায় জয়ী হওয়ার জন্য ব্যাংক হতে ১০০/- টাকা পাবে।', action: 'receiveBank', amount: 100 },
+      { id: 14, text: 'মেহেদী বাগ ঘরে যেতে হবে। যদি “যাত্রা শুরু” অতিক্রম করে তবে ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'moveTo', target: 24, passGo: true },
+      { id: 15, text: '“যাত্রা শুরু” তে যাও (২০০/- টাকা পাবে)।', action: 'moveTo', target: 0, passGo: true },
+      { id: 16, text: 'জেলখানায় যেতে হবে। “যাত্রা শুরু” অতিক্রম করতে পারবে না, ব্যাংক থেকে ২০০/- টাকা সংগ্রহ করা যাবে না।', action: 'goToJail' }
+    ];
+
+    /* Authentic 15-Card ভাগ্য পরীক্ষা (Community Chest) Deck */
+    const CHEST_CARDS = [
+      { id: 1,  text: 'ব্যাংক কে ৫০/- টাকা ইন্সুরেন্স প্রিমিয়াম দিতে হবে।', action: 'payBank', amount: 50 },
+      { id: 2,  text: '৫০/- টাকা জরিমানা দিতে হবে অথবা সুযোগ গ্রহণ করা যাবে।', action: 'payOrChance', amount: 50 },
+      { id: 3,  text: 'মজুদ বিক্রির জন্য ব্যাংক হতে ৫০/- টাকা পাবে।', action: 'receiveBank', amount: 50 },
+      { id: 4,  text: 'ব্যাংক হতে ১০০/- টাকা বাৎসরিক বৃত্তি লাভ করবে।', action: 'receiveBank', amount: 100 },
+      { id: 5,  text: 'ব্যাংক কে ৫০/- টাকা ডাক্তারের ফিস দিতে হবে।', action: 'payBank', amount: 50 },
+      { id: 6,  text: '“জেল মুক্তি পাশ” — এই কার্ডটি ব্যবহার না হওয়া পর্যন্ত রেখে দেয়া যাবে অথবা বিক্রি করা যাবে।', action: 'jailPass' },
+      { id: 7,  text: 'জন্মদিন উপলক্ষে প্রত্যেক খেলোয়াড়ের নিকট হতে ১০/- টাকা পাবে।', action: 'collectEach', amount: 10 },
+      { id: 8,  text: 'ব্যাংক হতে আয়কর ফেরত বাবদ ২০/- টাকা পাবে।', action: 'receiveBank', amount: 20 },
+      { id: 9,  text: 'ব্যাংক হতে উত্তরাধিকার সূত্রে ১০০/- টাকা পাবে।', action: 'receiveBank', amount: 100 },
+      { id: 10, text: 'ব্যাংকের ভুল বাবদ ব্যাংক হতে ২০০/- টাকা পাবে।', action: 'receiveBank', amount: 200 },
+      { id: 11, text: 'সুন্দরী প্রতিযোগিতার দ্বিতীয় পুরস্কার হিসাবে ব্যাংক হতে ১০/- টাকা পাবে।', action: 'receiveBank', amount: 10 },
+      { id: 12, text: 'ব্যাংক হতে শতকরা ৭ ভাগ সুদ হিসাবে শেয়ারের ২৫/- টাকা পাবে।', action: 'receiveBank', amount: 25 },
+      { id: 13, text: 'ব্যাংক কে ১০০/- টাকা দিতে হবে হসপিটাল বিল পরিশোধ করার জন্য।', action: 'payBank', amount: 100 },
+      { id: 14, text: 'লামা বাজার ঘরে ফিরে যেতে হবে।', action: 'moveTo', target: 1, passGo: false },
+      { id: 16, text: 'জেলখানায় যেতে হবে। “যাত্রা শুরু” অতিক্রম করতে পারবে না, ব্যাংক থেকে ২০০/- টাকাও সংগ্রহ করা যাবে না।', action: 'goToJail' }
+    ];
+
+    const STORAGE_KEY = 'dhoni_hobar_mojar_khela_v1';
+    const DICE_FACES = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+
+    /* ============================================================
+       2. STATE MANAGEMENT & PERMANENT LOCALSTORAGE AUTO-SAVE
+       ============================================================ */
+    function createDefaultState() {
+      return {
+        activePlayerCount: 4,
+        currentTurn: 0,
+        hasRolled: false,
+        consecutiveDoubles: 0,
+        lastDice: [1, 1],
+        soundEnabled: true,
+        bankBalance: 20000,
+        bankSavedCapital: 20000,
+        players: [
+          { id: 0, name: 'খেলোয়াড় ১', color: '#ef4444', short: '১', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
+          { id: 1, name: 'খেলোয়াড় ২', color: '#3b82f6', short: '২', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
+          { id: 2, name: 'খেলোয়াড় ৩', color: '#22c55e', short: '৩', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 },
+          { id: 3, name: 'খেলোয়াড় ৪', color: '#eab308', short: '৪', money: 1500, savedCapital: 1500, pos: 0, inJail: false, jailTurns: 0, jailPass: 0 }
+        ],
+        /* propertyState[spaceId] = { owner: null | 0..3, houses: 0..N, hotels: 0..N, mortgaged: false } */
+        propertyState: {},
+        history: []
+      };
+    }
+
+    let state = loadState();
+    let isAnimating = false;
+    let storeFilter = 'all';
+    let storeBuyerId = 0;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return createDefaultState();
+        const parsed = JSON.parse(raw);
+        const def = createDefaultState();
+        return {
+          ...def,
+          ...parsed,
+          players: (parsed.players && parsed.players.length === 4) ? parsed.players.map((p, i) => ({ ...def.players[i], ...p })) : def.players,
+          propertyState: parsed.propertyState || {},
+          history: Array.isArray(parsed.history) ? parsed.history : []
+        };
+      } catch (e) {
+        return createDefaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('localStorage save failed', e);
+      }
+    }
+
+    function getPropState(spaceId) {
+      if (!state.propertyState[spaceId]) {
+        state.propertyState[spaceId] = { owner: null, houses: 0, hotels: 0, mortgaged: false };
+      }
+      const ps = state.propertyState[spaceId];
+      if (typeof ps.hotels !== 'number') {
+        ps.hotels = ps.hotel ? 1 : 0;
+        delete ps.hotel;
+      }
+      return ps;
+    }
+
+    function logHistory(text) {
+      const now = new Date();
+      const time = now.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' });
+      state.history.unshift({ text, time });
+      if (state.history.length > 80) state.history.pop();
+      saveState();
+    }
+
+    /* ============================================================
+       3. HELPERS & WEB AUDIO SOUND EFFECTS
+       ============================================================ */
+    let audioCtx = null;
+
+    function playTone(type) {
+      if (!state.soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'coin') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.exponentialRampToValueAtTime(1320, now + 0.09);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        } else if (type === 'dice') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(220 + Math.random() * 180, now);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now);
+          osc.stop(now + 0.06);
+        } else if (type === 'step') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(420, now);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+          osc.start(now);
+          osc.stop(now + 0.05);
+        } else if (type === 'alert') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(260, now);
+          osc.frequency.linearRampToValueAtTime(180, now + 0.18);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        }
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      saveState();
+      renderHeader();
+      showToast(state.soundEnabled ? '🔊 সাউন্ড চালু করা হয়েছে' : '🔇 সাউন্ড বন্ধ করা হয়েছে');
+    }
+
+    const BN_DIGITS = ['০','১','২','৩','৪','৫','৬','৭','৮','৯'];
+    function toBn(num) {
+      return String(num).replace(/\d/g, d => BN_DIGITS[d]);
+    }
+
+    function fmtMoney(n) {
+      return '৳' + toBn(Number(n || 0).toLocaleString('en-US'));
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toastBox');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function openModal(title, html) {
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalBody').innerHTML = html;
+      document.getElementById('modalBackdrop').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.remove('open');
+    }
+
+    function backdropClick(e) {
+      if (e.target.id === 'modalBackdrop') closeModal();
+    }
+
+    /* ============================================================
+       4. BOARD RENDERING (11x11 GRID)
+       ============================================================ */
+    function getGridPos(id) {
+      if (id >= 0 && id <= 10)  return { row: 11, col: 11 - id, side: id === 0 || id === 10 ? 'corner' : 'pos-bottom' };
+      if (id >= 11 && id <= 19) return { row: 11 - (id - 10), col: 1, side: 'pos-left' };
+      if (id >= 20 && id <= 30) return { row: 1, col: (id - 20) + 1, side: id === 20 || id === 30 ? 'corner' : 'pos-top' };
+      return { row: (id - 30) + 1, col: 11, side: 'pos-right' };
+    }
+
+    function buildBoardDOM() {
+      const grid = document.getElementById('boardGrid');
+      grid.querySelectorAll('.space').forEach(el => el.remove());
+
+      SPACES.forEach(sp => {
+        const gp = getGridPos(sp.id);
+        const div = document.createElement('div');
+        div.className = `space ${gp.side}`;
+        if (sp.type === 'go') div.classList.add('go');
+        if (sp.type === 'jail') div.classList.add('jail');
+        if (sp.type === 'parking') div.classList.add('parking');
+        if (sp.type === 'gotojail') div.classList.add('gotojail');
+        if (sp.type === 'chance') div.classList.add('special-chance');
+        if (sp.type === 'chest') div.classList.add('special-chest');
+        if (sp.type === 'tax') div.classList.add('special-tax');
+        if (sp.type === 'station') div.classList.add('special-station');
+        if (sp.type === 'utility') div.classList.add('special-utility');
+
+        div.style.gridRow = gp.row;
+        div.style.gridColumn = gp.col;
+        div.id = `space-${sp.id}`;
+        div.onclick = () => onSpaceClick(sp.id);
+
+        let bandHtml = '';
+        if (sp.type === 'property') {
+          bandHtml = `<div class="color-band" style="background:${sp.color}"></div>`;
+        }
+
+        let iconHtml = '';
+        if (sp.type === 'go') iconHtml = `<div class="space-icon">⬅️</div>`;
+        else if (sp.type === 'jail') iconHtml = `<div class="space-icon">⛓️</div>`;
+        else if (sp.type === 'parking') iconHtml = `<div class="space-icon">🪑</div>`;
+        else if (sp.type === 'gotojail') iconHtml = `<div class="space-icon">👮</div>`;
+        else if (sp.type === 'chance') iconHtml = `<div class="space-icon" style="color:#16a34a;font-weight:900;">?</div>`;
+        else if (sp.type === 'chest') iconHtml = `<div class="space-icon">🎁</div>`;
+        else if (sp.type === 'tax') iconHtml = `<div class="space-icon">💰</div>`;
+        else if (sp.type === 'station') iconHtml = `<div class="space-icon">🚂</div>`;
+        else if (sp.type === 'utility') iconHtml = `<div class="space-icon">${sp.id === 12 ? '💡' : '🚰'}</div>`;
+
+        let priceHtml = '';
+        if (sp.price) priceHtml = `<div class="space-price">৳${toBn(sp.price)}</div>`;
+        else if (sp.amount) priceHtml = `<div class="space-price">৳${toBn(sp.amount)}</div>`;
+        else if (sp.sub) priceHtml = `<div class="space-price" style="color:#334155;">${sp.sub}</div>`;
+
+        div.innerHTML = `
+          ${bandHtml}
+          <div class="space-content">
+            <div class="space-name">${sp.name}</div>
+            ${iconHtml}
+            ${priceHtml}
+          </div>
+          <div class="tokens-wrap" id="tokens-${sp.id}"></div>
+        `;
+        grid.appendChild(div);
+      });
+    }
+
+    function renderAll() {
+      renderHeader();
+      renderPlayersHud();
+      renderBoardOverlays();
+      renderDiceBar();
+    }
+
+    function renderHeader() {
+      document.getElementById('hdrBankBalance').textContent = fmtMoney(state.bankBalance);
+      document.getElementById('soundBtn').textContent = state.soundEnabled ? '🔊' : '🔇';
+    }
+
+    function renderPlayersHud() {
+      const hud = document.getElementById('playersHud');
+      hud.innerHTML = '';
+      state.players.forEach((p, idx) => {
+        const isActiveCount = idx < state.activePlayerCount;
+        const ownedProps = Object.keys(state.propertyState)
+          .map(id => getPropState(Number(id)))
+          .filter(ps => ps.owner === idx);
+        const ownedCount = ownedProps.length;
+        const totalHotels = ownedProps.reduce((sum, ps) => sum + (ps.hotels || 0), 0);
+        const card = document.createElement('div');
+        card.className = `player-card ${idx === state.currentTurn ? 'active' : ''} ${!isActiveCount ? 'disabled' : ''}`;
+        card.innerHTML = `
+          <div class="p-row-top">
+            <div class="p-identity">
+              <span class="p-dot" style="background:${p.color}"></span>
+              <span class="p-name">${p.name}${p.inJail ? ' ⛓️' : ''}</span>
+            </div>
+            <button class="p-money-btn" onclick="openMoneyModal(${idx})">+/-</button>
+          </div>
+          <div class="p-row-bottom">
+            <span class="p-money">${fmtMoney(p.money)}</span>
+            <span class="p-meta">🃏${toBn(ownedCount)}${totalHotels > 0 ? ' 🏨' + toBn(totalHotels) : ''}${p.jailPass > 0 ? ' 🎫' + toBn(p.jailPass) : ''}</span>
+          </div>
+        `;
+        hud.appendChild(card);
+      });
+    }
+
+    function renderBoardOverlays() {
+      SPACES.forEach(sp => {
+        const el = document.getElementById(`space-${sp.id}`);
+        if (!el) return;
+        el.querySelectorAll('.owner-dot, .buildings-badge, .mortgaged-tag').forEach(n => n.remove());
+
+        const ps = state.propertyState[sp.id] ? getPropState(sp.id) : null;
+        if (ps && ps.owner !== null && ps.owner !== undefined) {
+          const owner = state.players[ps.owner];
+          const dot = document.createElement('div');
+          dot.className = 'owner-dot';
+          dot.style.background = owner.color;
+          el.appendChild(dot);
+
+          if (ps.hotels > 0) {
+            const b = document.createElement('div');
+            b.className = 'buildings-badge hotel-badge';
+            b.textContent = ps.hotels === 1 ? '🏨' : `🏨×${toBn(ps.hotels)}`;
+            el.appendChild(b);
+          } else if (ps.houses > 0) {
+            const b = document.createElement('div');
+            b.className = 'buildings-badge';
+            b.textContent = '🏠' + toBn(ps.houses);
+            el.appendChild(b);
+          }
+
+          if (ps.mortgaged) {
+            const m = document.createElement('div');
+            m.className = 'mortgaged-tag';
+            el.appendChild(m);
+          }
+        }
+
+        const tw = document.getElementById(`tokens-${sp.id}`);
+        if (tw) tw.innerHTML = '';
+      });
+
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        const p = state.players[i];
+        const tw = document.getElementById(`tokens-${p.pos}`);
+        if (!tw) continue;
+        const tok = document.createElement('div');
+        tok.className = `token ${i === state.currentTurn ? 'active-token' : ''}`;
+        tok.style.background = p.color;
+        tok.textContent = p.short;
+        tw.appendChild(tok);
+      }
+    }
+
+    function renderDiceBar() {
+      document.getElementById('die1').textContent = DICE_FACES[state.lastDice[0] - 1];
+      document.getElementById('die2').textContent = DICE_FACES[state.lastDice[1] - 1];
+      const cur = state.players[state.currentTurn];
+      const sp = SPACES[cur.pos];
+      const rollBtn = document.getElementById('rollBtn');
+      rollBtn.disabled = isAnimating || state.hasRolled;
+      document.getElementById('turnStatus').innerHTML = `
+        <span><b style="color:${cur.color}">●</b> ${cur.name}-এর চাল • অবস্থান: <b>${sp.name}</b></span>
+        <span class="saved-badge" style="padding:2px 6px;font-size:10px;">✓ স্থায়ীভাবে সেভ</span>
+      `;
+    }
+
+    /* ============================================================
+       5. CORE MONEY & BANK TRANSFER FUNCTIONS
+       ============================================================ */
+    function transferBankToPlayer(playerId, amount, reason) {
+      const amt = Math.max(0, Math.round(amount));
+      if (amt <= 0) return;
+      state.bankBalance = Math.max(0, state.bankBalance - amt);
+      state.players[playerId].money += amt;
+      logHistory(`🏦 ব্যাংক → ${state.players[playerId].name}: ${fmtMoney(amt)} (${reason})`);
+      playTone('coin');
+      saveState();
+      renderAll();
+    }
+
+    function transferPlayerToBank(playerId, amount, reason) {
+      const amt = Math.max(0, Math.round(amount));
+      if (amt <= 0) return;
+      state.players[playerId].money = Math.max(0, state.players[playerId].money - amt);
+      state.bankBalance += amt;
+      logHistory(`${state.players[playerId].name} → 🏦 ব্যাংক: ${fmtMoney(amt)} (${reason})`);
+      playTone('coin');
+      saveState();
+      renderAll();
+    }
+
+    function transferPlayerToPlayer(fromId, toId, amount, reason) {
+      const amt = Math.max(0, Math.round(amount));
+      if (amt <= 0 || fromId === toId) return;
+      state.players[fromId].money = Math.max(0, state.players[fromId].money - amt);
+      state.players[toId].money += amt;
+      logHistory(`💸 ${state.players[fromId].name} → ${state.players[toId].name}: ${fmtMoney(amt)} (${reason})`);
+      playTone('coin');
+      saveState();
+      renderAll();
+    }
+
+    /* ============================================================
+       6. DICE ROLL, MOVEMENT & TRADITIONAL PLAY RULES
+       ============================================================ */
+    function rollDice() {
+      if (isAnimating || state.hasRolled) return;
+      const p = state.players[state.currentTurn];
+
+      if (p.inJail) {
+        openJailModal(p.id);
+        return;
+      }
+
+      performDiceRoll();
+    }
+
+    function performDiceRoll(isJailAttempt = false) {
+      if (isAnimating) return;
+      isAnimating = true;
+      const d1El = document.getElementById('die1');
+      const d2El = document.getElementById('die2');
+      d1El.classList.add('rolling');
+      d2El.classList.add('rolling');
+
+      let ticks = 0;
+      const interval = setInterval(() => {
+        d1El.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
+        d2El.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
+        playTone('dice');
+        ticks++;
+        if (ticks >= 8) {
+          clearInterval(interval);
+          d1El.classList.remove('rolling');
+          d2El.classList.remove('rolling');
+          const r1 = Math.floor(Math.random() * 6) + 1;
+          const r2 = Math.floor(Math.random() * 6) + 1;
+          state.lastDice = [r1, r2];
+          const isDouble = r1 === r2;
+          const p = state.players[state.currentTurn];
+
+          if (isJailAttempt) {
+            isAnimating = false;
+            if (isDouble) {
+              p.inJail = false;
+              p.jailTurns = 0;
+              showToast(`🎉 ডাবল (${toBn(r1)}+${toBn(r2)})! ${p.name} জেল থেকে মুক্ত!`);
+              logHistory(`🔓 ${p.name} ডাবল ছক্কা দিয়ে জেল থেকে মুক্ত হলেন`);
+              state.hasRolled = true;
+              movePlayerSteps(p.id, r1 + r2);
+            } else {
+              p.jailTurns++;
+              state.hasRolled = true;
+              saveState();
+              renderAll();
+              showToast(`⛓️ ডাবল হয়নি (${toBn(r1)}+${toBn(r2)})। ${p.name} জেলেই থাকবেন।`);
+            }
+            return;
+          }
+
+          if (isDouble) {
+            state.consecutiveDoubles++;
+            if (state.consecutiveDoubles >= 3) {
+              isAnimating = false;
+              state.consecutiveDoubles = 0;
+              state.hasRolled = true;
+              sendToJail(p.id, 'টানা ৩ বার ডাবল ছক্কা');
+              return;
+            }
+            state.hasRolled = false;
+            showToast(`🎲 ডাবল (${toBn(r1)}+${toBn(r2)})! আবার চালতে পারবেন!`);
+          } else {
+            state.consecutiveDoubles = 0;
+            state.hasRolled = true;
+          }
+
+          saveState();
+          renderDiceBar();
+          movePlayerSteps(p.id, r1 + r2);
+        }
+      }, 65);
+    }
+
+    function movePlayerSteps(playerId, steps) {
+      isAnimating = true;
+      const p = state.players[playerId];
+      let remaining = steps;
+      const stepForward = steps > 0;
+      remaining = Math.abs(remaining);
+
+      const timer = setInterval(() => {
+        if (remaining <= 0) {
+          clearInterval(timer);
+          isAnimating = false;
+          saveState();
+          renderAll();
+          handleLanding(playerId);
+          return;
+        }
+        if (stepForward) {
+          p.pos = (p.pos + 1) % 40;
+          if (p.pos === 0) {
+            transferBankToPlayer(playerId, 200, 'যাত্রা শুরু অতিক্রম');
+            showToast(`🎉 ${p.name} যাত্রা শুরু অতিক্রম করে ৳২০০ পেলেন!`);
+          }
+        } else {
+          p.pos = (p.pos + 39) % 40;
+        }
+        remaining--;
+        playTone('step');
+        renderBoardOverlays();
+      }, 150);
+    }
+
+    function movePlayerToTarget(playerId, targetId, passGo) {
+      const p = state.players[playerId];
+      if (passGo && targetId <= p.pos) {
+        transferBankToPlayer(playerId, 200, 'যাত্রা শুরু অতিক্রম');
+        showToast(`🎉 ${p.name} যাত্রা শুরু অতিক্রম করে ৳২০০ পেলেন!`);
+      }
+      p.pos = targetId;
+      saveState();
+      renderAll();
+      handleLanding(playerId);
+    }
+
+    function sendToJail(playerId, reason) {
+      const p = state.players[playerId];
+      p.pos = 10;
+      p.inJail = true;
+      p.jailTurns = 0;
+      state.hasRolled = true;
+      playTone('alert');
+      logHistory(`⛓️ ${p.name} জেলখানায় গেলেন (${reason})`);
+      saveState();
+      renderAll();
+      showToast(`⛓️ ${p.name} জেলখানায় গেলেন!`);
+    }
+
+    function nextTurn() {
+      if (isAnimating) return;
+      state.currentTurn = (state.currentTurn + 1) % state.activePlayerCount;
+      state.hasRolled = false;
+      state.consecutiveDoubles = 0;
+      saveState();
+      renderAll();
+      showToast(`👉 এখন ${state.players[state.currentTurn].name}-এর চাল`);
+    }
+
+    function calculateRent(spaceId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner === null || ps.mortgaged) return 0;
+
+      if (sp.type === 'property') {
+        if (ps.hotels > 0) {
+          const houseBonus = ps.houses > 0 ? (sp.rents[Math.min(ps.houses, 4)] || 0) : 0;
+          return (sp.rents[5] * ps.hotels) + houseBonus;
+        }
+        return sp.rents[Math.min(ps.houses, 4)] || sp.rents[0];
+      }
+      if (sp.type === 'station') {
+        const count = [5, 15, 25, 35].filter(id => getPropState(id).owner === ps.owner && !getPropState(id).mortgaged).length;
+        return sp.rents[Math.max(0, count - 1)] || 25;
+      }
+      if (sp.type === 'utility') {
+        const count = [12, 28].filter(id => getPropState(id).owner === ps.owner && !getPropState(id).mortgaged).length;
+        const diceSum = state.lastDice[0] + state.lastDice[1];
+        return diceSum * (count >= 2 ? 10 : 4);
+      }
+      return 0;
+    }
+
+    function handleLanding(playerId) {
+      const p = state.players[playerId];
+      const sp = SPACES[p.pos];
+
+      if (sp.type === 'gotojail') {
+        sendToJail(playerId, 'জেলখানায় যাও ঘরে পড়েছেন');
+        return;
+      }
+      if (sp.type === 'tax') {
+        openModal(`💰 ${sp.name}`, `
+          <div class="info-box" style="text-align:center;">
+            <div style="font-size:28px;margin-bottom:6px;">💰</div>
+            <p style="margin:0 0 8px;"><b>${p.name}</b> ${sp.name} ঘরে পড়েছেন।</p>
+            <p style="margin:0;font-size:16px;color:#fca5a5;">ব্যাংকে দিতে হবে: <b>${fmtMoney(sp.amount)}</b></p>
+          </div>
+          <button class="btn btn-red" onclick="transferPlayerToBank(${playerId}, ${sp.amount}, '${sp.name}'); closeModal(); showToast('ব্যাংকে ${fmtMoney(sp.amount)} কর পরিশোধ হয়েছে');">ব্যাংকে ${fmtMoney(sp.amount)} দিন</button>
+        `);
+        return;
+      }
+      if (sp.type === 'chance') {
+        drawDeckCard('chance', playerId);
+        return;
+      }
+      if (sp.type === 'chest') {
+        drawDeckCard('chest', playerId);
+        return;
+      }
+
+      if (sp.type === 'property' || sp.type === 'station' || sp.type === 'utility') {
+        const ps = getPropState(sp.id);
+        if (ps.owner === null) {
+          openDeedPreviewModal(sp.id, true, playerId);
+        } else if (ps.owner !== playerId && !ps.mortgaged) {
+          const rent = calculateRent(sp.id);
+          const owner = state.players[ps.owner];
+          openModal(`🏠 ভাড়া পরিশোধ`, `
+            <div class="info-box" style="text-align:center;">
+              <div style="font-size:15px;font-weight:800;color:#fde047;">${sp.name}</div>
+              <p style="margin:6px 0;">এই জমির মালিক: <b style="color:${owner.color}">${owner.name}</b></p>
+              <p style="margin:6px 0;font-size:18px;color:#4ade80;">ভাড়া: <b>${fmtMoney(rent)}</b></p>
+            </div>
+            <button class="btn btn-green" onclick="transferPlayerToPlayer(${playerId}, ${ps.owner}, ${rent}, '${sp.name} ভাড়া'); closeModal(); showToast('${owner.name}-কে ${fmtMoney(rent)} ভাড়া দেওয়া হয়েছে');">💸 ${owner.name}-কে ভাড়া দিন (${fmtMoney(rent)})</button>
+          `);
+        }
+      }
+    }
+
+    function openJailModal(playerId) {
+      const p = state.players[playerId];
+      openModal('⛓️ জেলখানা', `
+        <div class="info-box" style="text-align:center;">
+          <p style="margin:0 0 6px;"><b>${p.name}</b> বর্তমানে জেলখানায় আছেন।</p>
+          <p style="margin:0;font-size:12px;color:#cbd5e1;">মুক্ত হতে ডাবল ছক্কা চালুন, ৳৫০ জরিমানা দিন, অথবা জেল মুক্তি পাশ ব্যবহার করুন।</p>
+        </div>
+        <button class="btn btn-roll" style="max-width:none;" onclick="closeModal(); performDiceRoll(true);">🎲 ডাবল ছক্কার চেষ্টা করুন</button>
+        <button class="btn btn-amber" onclick="payJailFine(${playerId})">💰 ৳৫০ ব্যাংকে দিয়ে মুক্ত হন</button>
+        ${p.jailPass > 0 ? `<button class="btn btn-green" onclick="useJailPass(${playerId})">🎫 জেল মুক্তি পাশ ব্যবহার করুন (${toBn(p.jailPass)}টি আছে)</button>` : ''}
+      `);
+    }
+
+    function payJailFine(playerId) {
+      const p = state.players[playerId];
+      if (p.money < 50) { showToast('⚠️ পর্যাপ্ত টাকা নেই!'); return; }
+      transferPlayerToBank(playerId, 50, 'জেল মুক্তি জরিমানা');
+      p.inJail = false;
+      p.jailTurns = 0;
+      saveState();
+      renderAll();
+      closeModal();
+      showToast(`🔓 ${p.name} ৳৫০ দিয়ে জেল থেকে মুক্ত হলেন!`);
+    }
+
+    function useJailPass(playerId) {
+      const p = state.players[playerId];
+      if (p.jailPass <= 0) return;
+      p.jailPass--;
+      p.inJail = false;
+      p.jailTurns = 0;
+      logHistory(`🎫 ${p.name} জেল মুক্তি পাশ ব্যবহার করলেন`);
+      saveState();
+      renderAll();
+      closeModal();
+      showToast(`🔓 ${p.name} জেল মুক্তি পাশ দিয়ে মুক্ত হলেন!`);
+    }
+
+    /* ============================================================
+       7. CHANCE & COMMUNITY CHEST DECK EXECUTION
+       ============================================================ */
+    function drawDeckCard(deckType, playerId = state.currentTurn) {
+      const deck = deckType === 'chance' ? CHANCE_CARDS : CHEST_CARDS;
+      const card = deck[Math.floor(Math.random() * deck.length)];
+      const p = state.players[playerId];
+      const isChance = deckType === 'chance';
+      const title = isChance ? `🟢 সুযোগ গ্রহণ (#${toBn(card.id)})` : `🟠 ভাগ্য পরীক্ষা (#${toBn(card.id)})`;
+      const borderCol = isChance ? '#22c55e' : '#f97316';
+
+      window._pendingDeckCard = { card, playerId };
+
+      let btns = `<button class="btn btn-green" onclick="executeDeckCard()">✓ কার্যকর করুন</button>`;
+      if (card.action === 'payOrChance') {
+        btns = `
+          <button class="btn btn-red" onclick="executeDeckCard('pay')">💰 ৳৫০ জরিমানা দিন</button>
+          <button class="btn btn-green" onclick="executeDeckCard('chance')">🟢 সুযোগ গ্রহণ কার্ড তুলুন</button>
+        `;
+      }
+
+      openModal(title, `
+        <div style="background:#fffbeb;color:#1e293b;border:4px solid ${borderCol};border-radius:12px;padding:16px;text-align:center;">
+          <div style="font-size:13px;font-weight:800;color:${borderCol};margin-bottom:6px;">${p.name}-এর জন্য কার্ড</div>
+          <div style="font-size:16px;font-weight:800;line-height:1.45;">${card.text}</div>
+        </div>
+        ${btns}
+      `);
+    }
+
+    function executeDeckCard(choice) {
+      const data = window._pendingDeckCard;
+      if (!data) return;
+      const { card, playerId } = data;
+      const p = state.players[playerId];
+      closeModal();
+
+      if (card.action === 'payOrChance') {
+        if (choice === 'chance') {
+          drawDeckCard('chance', playerId);
+          return;
+        } else {
+          transferPlayerToBank(playerId, card.amount, 'ভাগ্য পরীক্ষা জরিমানা');
+          showToast(`${p.name} ৳৫০ জরিমানা দিলেন`);
+          return;
+        }
+      }
+
+      switch (card.action) {
+        case 'receiveBank':
+          transferBankToPlayer(playerId, card.amount, 'কার্ড পুরস্কার');
+          showToast(`🎉 ${p.name} ব্যাংক হতে ${fmtMoney(card.amount)} পেলেন!`);
+          break;
+        case 'payBank':
+          transferPlayerToBank(playerId, card.amount, 'কার্ড জরিমানা/বিল');
+          showToast(`💸 ${p.name} ব্যাংকে ${fmtMoney(card.amount)} দিলেন`);
+          break;
+        case 'moveBack':
+          movePlayerSteps(playerId, -card.value);
+          break;
+        case 'moveTo':
+          movePlayerToTarget(playerId, card.target, card.passGo);
+          break;
+        case 'goToJail':
+          sendToJail(playerId, 'কার্ড নির্দেশ');
+          break;
+        case 'jailPass':
+          p.jailPass++;
+          logHistory(`🎫 ${p.name} জেল মুক্তি পাশ পেলেন`);
+          saveState();
+          renderAll();
+          showToast(`🎫 ${p.name} জেল মুক্তি পাশ পেলেন!`);
+          break;
+        case 'collectEach':
+          for (let i = 0; i < state.activePlayerCount; i++) {
+            if (i !== playerId) transferPlayerToPlayer(i, playerId, card.amount, 'জন্মদিন উপহার');
+          }
+          showToast(`🎂 ${p.name} সবার কাছ থেকে ${fmtMoney(card.amount)} করে পেলেন!`);
+          break;
+        case 'repairs': {
+          let total = 0;
+          Object.keys(state.propertyState).forEach(id => {
+            const ps = getPropState(Number(id));
+            if (ps.owner === playerId) {
+              total += (ps.hotels || 0) * card.hotel + (ps.houses || 0) * card.house;
+            }
+          });
+          if (total > 0) {
+            transferPlayerToBank(playerId, total, 'বাড়ি/হোটেল সংস্কার কর');
+            showToast(`🔧 ${p.name} সংস্কার বাবদ ${fmtMoney(total)} ব্যাংকে দিলেন`);
+          } else {
+            showToast(`🔧 ${p.name}-এর কোনো বাড়ি/হোটেল নেই, তাই কোনো কর লাগেনি!`);
+          }
+          break;
+        }
+      }
+    }
+
+    /* ============================================================
+       8. DEED (দলিল) CARD PREVIEW & QUICK BUY
+       ============================================================ */
+    function renderDeedCardHTML(sp, options = {}) {
+      const ps = getPropState(sp.id);
+      const owner = ps.owner !== null ? state.players[ps.owner] : null;
+      const showMortgageBack = !!options.mortgageBack;
+
+      if (showMortgageBack) {
+        return `
+          <div class="deed-card mortgage-side" id="deed-card-${sp.id}">
+            <div class="deed-mortgage-box">
+              <div style="border:1.5px solid #7f1d1d;display:inline-block;margin:0 auto;padding:2px 10px;font-weight:800;">বন্ধকী</div>
+              <div style="font-size:20px;font-weight:900;">${sp.name}</div>
+              <div style="font-size:13px;font-weight:700;">বন্ধকী জন্য মূল্য ${fmtMoney(sp.mortgage)}</div>
+              <div style="font-size:11px;border-top:1px solid #7f1d1d;padding-top:6px;">দলিলটি যদি বন্ধকী দেয়া হয় তবে এদিকে কার্ডটিকে উল্টিয়ে রাখতে হবে।</div>
+            </div>
+            ${options.footerHtml || ''}
+          </div>
+        `;
+      }
+
+      let bodyRows = '';
+      if (sp.type === 'property') {
+        bodyRows = `
+          <div class="deed-row"><span>শুধু খালি ভাড়া</span><b>${fmtMoney(sp.rents[0])}</b></div>
+          <div class="deed-row"><span>১টি বাড়ি সহ</span><b>${fmtMoney(sp.rents[1])}</b></div>
+          <div class="deed-row"><span>২টি বাড়ি সহ</span><b>${fmtMoney(sp.rents[2])}</b></div>
+          <div class="deed-row"><span>৩টি বাড়ি সহ</span><b>${fmtMoney(sp.rents[3])}</b></div>
+          <div class="deed-row"><span>৪টি বাড়ি সহ</span><b>${fmtMoney(sp.rents[4])}</b></div>
+          <div class="deed-row"><span>প্রতিটি হোটেল ভাড়া</span><b>${fmtMoney(sp.rents[5])} × হোটেল</b></div>
+          ${owner ? `<div class="deed-row" style="color:#2563eb;"><span>বর্তমান ভাড়া (🏠${toBn(ps.houses)} 🏨${toBn(ps.hotels)})</span><b>${fmtMoney(calculateRent(sp.id))}</b></div>` : ''}
+          <div class="deed-row" style="margin-top:4px;color:#15803d;"><span>বাড়ি/হোটেল খরচ</span><b>${fmtMoney(sp.houseCost)}</b></div>
+          <div class="deed-row" style="color:#b91c1c;"><span>বন্ধকী মূল্য</span><b>${fmtMoney(sp.mortgage)}</b></div>
+        `;
+      } else if (sp.type === 'station') {
+        bodyRows = `
+          <div class="deed-row"><span>১টি স্টেশন থাকলে</span><b>৳২৫</b></div>
+          <div class="deed-row"><span>২টি স্টেশন থাকলে</span><b>৳৫০</b></div>
+          <div class="deed-row"><span>৩টি স্টেশন থাকলে</span><b>৳১০০</b></div>
+          <div class="deed-row"><span>৪টি স্টেশন থাকলে</span><b>৳২০০</b></div>
+          <div class="deed-row" style="color:#b91c1c;margin-top:4px;"><span>বন্ধকী মূল্য</span><b>${fmtMoney(sp.mortgage)}</b></div>
+        `;
+      } else if (sp.type === 'utility') {
+        bodyRows = `
+          <div style="font-size:11.5px;line-height:1.4;margin-bottom:4px;">
+            ১টি সুবিধা থাকলে ভাড়া = ছক্কার যোগফল × ৪<br/>
+            ২টি সুবিধা থাকলে ভাড়া = ছক্কার যোগফল × ১০
+          </div>
+          <div class="deed-row" style="color:#b91c1c;"><span>বন্ধকী মূল্য</span><b>${fmtMoney(sp.mortgage)}</b></div>
+        `;
+      }
+
+      const ownerBadge = owner
+        ? `<span class="owner-pill" style="background:${owner.color}">মালিক: ${owner.name}${ps.mortgaged ? ' (বন্ধকী)' : ''}</span>`
+        : `<span class="owner-pill" style="background:#475569">মালিক নেই • দাম: ${fmtMoney(sp.price)}</span>`;
+
+      return `
+        <div class="deed-card" id="deed-card-${sp.id}">
+          <div class="deed-header" style="background:${sp.color || '#1e3a8a'}">
+            <div class="deed-sub">দলিল • মূল্য ${fmtMoney(sp.price)}</div>
+            <div class="deed-name">${sp.name}</div>
+          </div>
+          <div class="deed-body">
+            <div style="text-align:center;margin-bottom:4px;">${ownerBadge}</div>
+            ${bodyRows}
+          </div>
+          ${options.footerHtml || ''}
+        </div>
+      `;
+    }
+
+    function onSpaceClick(spaceId) {
+      const sp = SPACES[spaceId];
+      if (sp.type === 'property' || sp.type === 'station' || sp.type === 'utility') {
+        openDeedPreviewModal(spaceId, false, state.currentTurn);
+      } else {
+        openModal(sp.name, `
+          <div class="info-box" style="text-align:center;">
+            <div style="font-size:16px;font-weight:800;color:#fde047;">${sp.name}</div>
+            <p style="margin:6px 0 0;color:#cbd5e1;">${sp.sub || (sp.amount ? 'কর: ' + fmtMoney(sp.amount) : 'বিশেষ ঘর')}</p>
+          </div>
+        `);
+      }
+    }
+
+    function openDeedPreviewModal(spaceId, isLandingBuy, playerId, mortgageBack = false) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      const buyer = state.players[playerId];
+      let footer = `<div class="deed-footer">
+        <button class="btn btn-slate" style="padding:6px;font-size:12px;" onclick="openDeedPreviewModal(${spaceId}, ${isLandingBuy}, ${playerId}, ${!mortgageBack})">🔄 ${mortgageBack ? 'দলিলের সামনের দিক দেখুন' : 'বন্ধকী পিছনের দিক দেখুন'}</button>
+      `;
+      if (ps.owner === null) {
+        footer += `<button class="btn btn-green" onclick="buyCard(${spaceId}, ${playerId}, true)">🛒 ${buyer.name} কিনুন (${fmtMoney(sp.price)})</button>`;
+      }
+      footer += `</div>`;
+
+      openModal(isLandingBuy ? `🛒 জমি কিনবেন? (${sp.name})` : `📜 দলিল — ${sp.name}`, renderDeedCardHTML(sp, { mortgageBack, footerHtml: footer }));
+    }
+
+    function buyCard(spaceId, buyerId, closeAfter = false) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner !== null) {
+        showToast('⚠️ এই কার্ডটি ইতিমধ্যেই কেনা হয়ে গেছে!');
+        return;
+      }
+      const buyer = state.players[buyerId];
+      if (buyer.money < sp.price) {
+        showToast(`⚠️ ${buyer.name}-এর কাছে পর্যাপ্ত টাকা নেই!`);
+        playTone('alert');
+        return;
+      }
+      transferPlayerToBank(buyerId, sp.price, `${sp.name} কার্ড ক্রয়`);
+      ps.owner = buyerId;
+      ps.houses = 0;
+      ps.hotels = 0;
+      ps.mortgaged = false;
+      saveState();
+      renderAll();
+      showToast(`🎉 ${buyer.name} "${sp.name}" কার্ডটি কিনেছেন!`);
+      if (closeAfter) closeModal();
+      else openCardStoreModal();
+    }
+
+    /* ============================================================
+       9. DOCK 1: MANUAL MONEY MANAGER (+/-) WITH PERMANENT SAVE
+       ============================================================ */
+    function openMoneyModal(selectedId = state.currentTurn) {
+      const p = state.players[selectedId];
+      let playerOpts = '';
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        playerOpts += `<option value="${i}" ${i === selectedId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      }
+
+      openModal('💰 টাকা বাড়ানো ও কমানো', `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="saved-badge">✓ স্থায়ীভাবে সেভ আছে</span>
+          <span style="font-size:11px;color:#94a3b8;">সেভড মূলধন: ${fmtMoney(p.savedCapital)}</span>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">খেলোয়াড় নির্বাচন করুন</label>
+          <select class="select-ctrl" id="moneyPlayerSel" onchange="openMoneyModal(Number(this.value))">${playerOpts}</select>
+        </div>
+
+        <div class="info-box" style="text-align:center;">
+          <div style="font-size:12px;color:#94a3b8;">বর্তমান ব্যালেন্স</div>
+          <div style="font-size:26px;font-weight:900;color:#4ade80;">${fmtMoney(p.money)}</div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">টাকার পরিমাণ লিখুন বা বাছাই করুন</label>
+          <input type="number" id="moneyAmountInp" class="input-ctrl" placeholder="যেমন: 500" value="100" min="1" />
+          <div class="chips-row">
+            ${[10, 50, 100, 200, 500, 1000].map(v => `<button class="chip" onclick="document.getElementById('moneyAmountInp').value=${v}">+${toBn(v)}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="row-btns">
+          <button class="btn btn-green" style="flex:1;" onclick="adjustPlayerMoney(${selectedId}, 1)">➕ টাকা বাড়ান (স্থায়ী সেভ)</button>
+          <button class="btn btn-red" style="flex:1;" onclick="adjustPlayerMoney(${selectedId}, -1)">➖ টাকা কমান</button>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;text-align:center;">
+          * টাকা বাড়ালে তা স্থায়ীভাবে সেভ হয় এবং নতুন বোর্ড শুরু করলেও কমে না।
+        </div>
+      `);
+    }
+
+    function adjustPlayerMoney(playerId, sign) {
+      const val = Math.round(Number(document.getElementById('moneyAmountInp').value));
+      if (!val || val <= 0) { showToast('⚠️ সঠিক পরিমাণ লিখুন'); return; }
+      const p = state.players[playerId];
+      if (sign > 0) {
+        p.money += val;
+        if (p.money > p.savedCapital) p.savedCapital = p.money;
+        logHistory(`💰 ${p.name}-এর টাকা +${fmtMoney(val)} বাড়ানো হয়েছে (স্থায়ী সেভ)`);
+        playTone('coin');
+        showToast(`✓ ${p.name}-এর টাকা ${fmtMoney(val)} বেড়ে স্থায়ীভাবে সেভ হয়েছে!`);
+      } else {
+        p.money = Math.max(0, p.money - val);
+        logHistory(`💰 ${p.name}-এর টাকা -${fmtMoney(val)} কমানো হয়েছে`);
+        showToast(`${p.name}-এর টাকা ${fmtMoney(val)} কমানো হয়েছে`);
+      }
+      saveState();
+      renderAll();
+      openMoneyModal(playerId);
+    }
+
+    /* ============================================================
+       10. DOCK 2: BANK VAULT & AUTO-SYNC TRANSFERS
+       ============================================================ */
+    function openBankModal(selectedId = state.currentTurn) {
+      let playerOpts = '';
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        playerOpts += `<option value="${i}" ${i === selectedId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      }
+
+      openModal('🏦 ব্যাংক ভল্ট ও লেনদেন', `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="saved-badge">✓ ব্যাংক ব্যালেন্স সেভ আছে</span>
+          <span style="font-size:11px;color:#94a3b8;">সেভড ভল্ট: ${fmtMoney(state.bankSavedCapital)}</span>
+        </div>
+
+        <div class="info-box" style="text-align:center;border-color:#f59e0b;">
+          <div style="font-size:12px;color:#fde047;">ব্যাংক মোট টাকা</div>
+          <div style="font-size:28px;font-weight:900;color:#fbbf24;">${fmtMoney(state.bankBalance)}</div>
+        </div>
+
+        <div class="item-card">
+          <div style="font-size:13px;font-weight:800;color:#fde047;">খেলোয়াড় ↔ ব্যাংক লেনদেন</div>
+          <select class="select-ctrl" id="bankPlayerSel">${playerOpts}</select>
+          <input type="number" id="bankTransferAmt" class="input-ctrl" placeholder="টাকার পরিমাণ" value="200" min="1" />
+          <div class="chips-row">
+            ${[50, 100, 200, 500, 1000].map(v => `<button class="chip" onclick="document.getElementById('bankTransferAmt').value=${v}">${toBn(v)}</button>`).join('')}
+          </div>
+          <div class="row-btns">
+            <button class="btn btn-green" style="flex:1;" onclick="bankTransferAction('toBank')">⬆️ ব্যাংকে জমা দিন</button>
+            <button class="btn btn-amber" style="flex:1;" onclick="bankTransferAction('fromBank')">⬇️ ব্যাংক থেকে নিন</button>
+          </div>
+        </div>
+
+        <div class="item-card">
+          <div style="font-size:13px;font-weight:800;color:#93c5fd;">ব্যাংক ভল্ট ম্যানুয়াল (+/-)</div>
+          <input type="number" id="bankManualAmt" class="input-ctrl" placeholder="পরিমাণ" value="1000" min="1" />
+          <div class="row-btns">
+            <button class="btn btn-green" style="flex:1;" onclick="adjustBankManual(1)">➕ ব্যাংক বাড়ান (স্থায়ী সেভ)</button>
+            <button class="btn btn-red" style="flex:1;" onclick="adjustBankManual(-1)">➖ ব্যাংক কমান</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function bankTransferAction(dir) {
+      const pid = Number(document.getElementById('bankPlayerSel').value);
+      const amt = Math.round(Number(document.getElementById('bankTransferAmt').value));
+      if (!amt || amt <= 0) { showToast('⚠️ সঠিক পরিমাণ লিখুন'); return; }
+      const p = state.players[pid];
+
+      if (dir === 'toBank') {
+        if (p.money < amt) { showToast(`⚠️ ${p.name}-এর কাছে পর্যাপ্ত টাকা নেই!`); return; }
+        transferPlayerToBank(pid, amt, 'ব্যাংকে জমা');
+        showToast(`✓ ${p.name} ব্যাংকে ${fmtMoney(amt)} জমা দিয়েছেন (ব্যাংক বেড়েছে)`);
+      } else {
+        if (state.bankBalance < amt) { showToast('⚠️ ব্যাংকে পর্যাপ্ত টাকা নেই!'); return; }
+        transferBankToPlayer(pid, amt, 'ব্যাংক থেকে গ্রহণ');
+        showToast(`✓ ব্যাংক ${p.name}-কে ${fmtMoney(amt)} দিয়েছে (ব্যাংক কমেছে)`);
+      }
+      openBankModal(pid);
+    }
+
+    function adjustBankManual(sign) {
+      const amt = Math.round(Number(document.getElementById('bankManualAmt').value));
+      if (!amt || amt <= 0) { showToast('⚠️ সঠিক পরিমাণ লিখুন'); return; }
+      if (sign > 0) {
+        state.bankBalance += amt;
+        if (state.bankBalance > state.bankSavedCapital) state.bankSavedCapital = state.bankBalance;
+        logHistory(`🏦 ব্যাংক ভল্ট +${fmtMoney(amt)} বাড়ানো হয়েছে (স্থায়ী সেভ)`);
+        playTone('coin');
+        showToast(`✓ ব্যাংক ব্যালেন্স ${fmtMoney(amt)} বেড়ে স্থায়ীভাবে সেভ হয়েছে!`);
+      } else {
+        state.bankBalance = Math.max(0, state.bankBalance - amt);
+        logHistory(`🏦 ব্যাংক ভল্ট -${fmtMoney(amt)} কমানো হয়েছে`);
+        showToast(`ব্যাংক ব্যালেন্স ${fmtMoney(amt)} কমানো হয়েছে`);
+      }
+      saveState();
+      renderAll();
+      openBankModal();
+    }
+
+    /* ============================================================
+       11. DOCK 3: CARD BUYING STORE (ALL 28 DEEDS)
+       ============================================================ */
+    function openCardStoreModal() {
+      if (storeBuyerId >= state.activePlayerCount) storeBuyerId = state.currentTurn;
+      const buyableSpaces = SPACES.filter(s => s.type === 'property' || s.type === 'station' || s.type === 'utility');
+
+      const filtered = buyableSpaces.filter(sp => {
+        const ps = getPropState(sp.id);
+        if (storeFilter === 'available') return ps.owner === null;
+        if (storeFilter === 'mine') return ps.owner === storeBuyerId;
+        return true;
+      });
+
+      let buyerOpts = '';
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        buyerOpts += `<option value="${i}" ${i === storeBuyerId ? 'selected' : ''}>ক্রেতা: ${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      }
+
+      const cardsHtml = filtered.length === 0
+        ? `<div class="info-box" style="text-align:center;color:#94a3b8;">এই তালিকায় কোনো কার্ড নেই।</div>`
+        : `<div class="deed-grid">${filtered.map(sp => {
+            const ps = getPropState(sp.id);
+            let footer = `<div class="deed-footer">`;
+            if (ps.owner === null) {
+              footer += `<button class="btn btn-green" style="padding:7px;font-size:12px;" onclick="buyCard(${sp.id}, ${storeBuyerId}, false)">🛒 কিনুন (${fmtMoney(sp.price)})</button>`;
+            } else {
+              footer += `<button class="btn btn-slate" style="padding:7px;font-size:12px;" disabled>🔒 ${state.players[ps.owner].name}-এর কার্ড</button>`;
+            }
+            footer += `</div>`;
+            return renderDeedCardHTML(sp, { footerHtml: footer });
+          }).join('')}</div>`;
+
+      openModal('🃏 কার্ড স্টোর (দলিল)', `
+        <div class="field-group">
+          <select class="select-ctrl" onchange="storeBuyerId=Number(this.value); openCardStoreModal();">${buyerOpts}</select>
+        </div>
+        <div class="tabs-row">
+          <button class="tab-btn ${storeFilter==='all'?'active':''}" onclick="storeFilter='all';openCardStoreModal();">সব কার্ড (${toBn(buyableSpaces.length)})</button>
+          <button class="tab-btn ${storeFilter==='available'?'active':''}" onclick="storeFilter='available';openCardStoreModal();">কেনার বাকি</button>
+          <button class="tab-btn ${storeFilter==='mine'?'active':''}" onclick="storeFilter='mine';openCardStoreModal();">আমার কার্ড</button>
+        </div>
+        ${cardsHtml}
+      `);
+    }
+
+    /* ============================================================
+       12. DOCK 4: UNLIMITED HOTEL & HOUSE STORE
+       ============================================================ */
+    function openHotelStoreModal(selectedId = state.currentTurn) {
+      let playerOpts = '';
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        playerOpts += `<option value="${i}" ${i === selectedId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      }
+
+      const ownedLands = SPACES.filter(sp => sp.type === 'property' && getPropState(sp.id).owner === selectedId);
+
+      const listHtml = ownedLands.length === 0
+        ? `<div class="info-box" style="text-align:center;color:#94a3b8;">${state.players[selectedId].name}-এর এখনো কোনো জমির কার্ড নেই। আগে কার্ড স্টোর থেকে জমি কিনুন।</div>`
+        : ownedLands.map(sp => {
+            const ps = getPropState(sp.id);
+            const curRent = calculateRent(sp.id);
+            return `
+              <div class="item-card">
+                <div class="item-head">
+                  <div>
+                    <span class="color-swatch" style="background:${sp.color}"></span>
+                    <b>${sp.name}</b> ${ps.mortgaged ? '<span style="color:#5eead4;font-size:11px;">(বন্ধকী)</span>' : ''}
+                  </div>
+                  <span style="font-size:12px;color:#4ade80;font-weight:800;">বর্তমান ভাড়া: ${fmtMoney(curRent)}</span>
+                </div>
+
+                <div style="font-size:12px;color:#cbd5e1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                  <span>🏠 বাড়ি: <b>${toBn(ps.houses)}টি</b></span>
+                  <span>🏨 হোটেল: <b style="color:#fde047;">${toBn(ps.hotels)}টি</b></span>
+                  <span>হোটেল খরচ: <b>${fmtMoney(sp.houseCost)}</b></span>
+                </div>
+
+                <div class="row-btns">
+                  <button class="btn btn-amber" style="flex:1;padding:7px 4px;font-size:12px;" ${ps.mortgaged ? 'disabled' : ''} onclick="buyHotels(${sp.id}, ${selectedId}, 1)">+১ হোটেল</button>
+                  <button class="btn btn-amber" style="flex:1;padding:7px 4px;font-size:12px;" ${ps.mortgaged ? 'disabled' : ''} onclick="buyHotels(${sp.id}, ${selectedId}, 5)">+৫ হোটেল</button>
+                  <button class="btn btn-amber" style="flex:1;padding:7px 4px;font-size:12px;" ${ps.mortgaged ? 'disabled' : ''} onclick="buyHotels(${sp.id}, ${selectedId}, 10)">+১০ হোটেল</button>
+                </div>
+
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <input type="number" id="hotelQty-${sp.id}" class="input-ctrl" value="2" min="1" placeholder="হোটেল সংখ্যা" style="padding:6px 8px;font-size:12px;flex:1;" />
+                  <button class="btn btn-green" style="padding:7px 12px;font-size:12px;" ${ps.mortgaged ? 'disabled' : ''} onclick="buyCustomHotels(${sp.id}, ${selectedId})">🏨 কিনুন</button>
+                </div>
+
+                <div class="row-btns">
+                  <button class="btn btn-slate" style="flex:1;padding:6px;font-size:11px;" ${ps.mortgaged ? 'disabled' : ''} onclick="buyHouse(${sp.id}, ${selectedId})">🏠 +১ বাড়ি (${fmtMoney(sp.houseCost)})</button>
+                  ${ps.hotels > 0 ? `<button class="btn btn-red" style="flex:1;padding:6px;font-size:11px;" onclick="sellHotel(${sp.id}, ${selectedId})">-১ হোটেল বিক্রি (+${fmtMoney(Math.floor(sp.houseCost/2))})</button>` : ''}
+                  ${ps.houses > 0 ? `<button class="btn btn-slate" style="flex:1;padding:6px;font-size:11px;" onclick="sellHouse(${sp.id}, ${selectedId})">-১ বাড়ি বিক্রি (+${fmtMoney(Math.floor(sp.houseCost/2))})</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('');
+
+      openModal('🏨 আনলিমিটেড হোটেল ও বাড়ি স্টোর', `
+        <div class="info-box" style="font-size:12px;color:#fde047;text-align:center;padding:7px;">
+          ✨ যত খুশি তত হোটেল কিনুন! প্রতিটি হোটেলে ভাড়া অটোমেটিক বাড়বে।
+        </div>
+        <div class="field-group">
+          <label class="field-label">খেলোয়াড় নির্বাচন করুন</label>
+          <select class="select-ctrl" onchange="openHotelStoreModal(Number(this.value))">${playerOpts}</select>
+        </div>
+        ${listHtml}
+      `);
+    }
+
+    function buyCustomHotels(spaceId, playerId) {
+      const inp = document.getElementById(`hotelQty-${spaceId}`);
+      const qty = Math.floor(Number(inp ? inp.value : 0));
+      if (!qty || qty <= 0) { showToast('⚠️ সঠিক হোটেল সংখ্যা লিখুন'); return; }
+      buyHotels(spaceId, playerId, qty);
+    }
+
+    function buyHotels(spaceId, playerId, qty) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      const p = state.players[playerId];
+      if (ps.owner !== playerId || ps.mortgaged || qty <= 0) return;
+
+      const totalCost = sp.houseCost * qty;
+      if (p.money < totalCost) {
+        showToast(`⚠️ পর্যাপ্ত টাকা নেই! (${toBn(qty)}টি হোটেলের দাম ${fmtMoney(totalCost)})`);
+        playTone('alert');
+        return;
+      }
+
+      transferPlayerToBank(playerId, totalCost, `${sp.name}-এ ${toBn(qty)}টি হোটেল ক্রয়`);
+      ps.hotels += qty;
+      saveState();
+      renderAll();
+      showToast(`🏨 ${sp.name}-এ ${toBn(qty)}টি হোটেল বসানো হয়েছে! (মোট: ${toBn(ps.hotels)}টি)`);
+      openHotelStoreModal(playerId);
+    }
+
+    function buyHouse(spaceId, playerId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      const p = state.players[playerId];
+      if (ps.owner !== playerId || ps.mortgaged) return;
+      if (p.money < sp.houseCost) { showToast('⚠️ পর্যাপ্ত টাকা নেই!'); playTone('alert'); return; }
+
+      transferPlayerToBank(playerId, sp.houseCost, `${sp.name}-এ বাড়ি তৈরি`);
+      ps.houses++;
+      saveState();
+      renderAll();
+      showToast(`🏠 ${sp.name}-এ বাড়ি বসানো হয়েছে!`);
+      openHotelStoreModal(playerId);
+    }
+
+    function sellHotel(spaceId, playerId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner !== playerId || ps.hotels <= 0) return;
+      const refund = Math.floor(sp.houseCost / 2);
+      ps.hotels--;
+      transferBankToPlayer(playerId, refund, `${sp.name} ১টি হোটেল বিক্রি`);
+      saveState();
+      renderAll();
+      openHotelStoreModal(playerId);
+    }
+
+    function sellHouse(spaceId, playerId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner !== playerId || ps.houses <= 0) return;
+      const refund = Math.floor(sp.houseCost / 2);
+      ps.houses--;
+      transferBankToPlayer(playerId, refund, `${sp.name} ১টি বাড়ি বিক্রি`);
+      saveState();
+      renderAll();
+      openHotelStoreModal(playerId);
+    }
+
+    /* ============================================================
+       13. DOCK 5: SEND MONEY (PLAYER TO PLAYER)
+       ============================================================ */
+    function openSendMoneyModal() {
+      const fromDefault = state.currentTurn;
+      const toDefault = (fromDefault + 1) % state.activePlayerCount;
+      let optsFrom = '', optsTo = '';
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        optsFrom += `<option value="${i}" ${i === fromDefault ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+        optsTo += `<option value="${i}" ${i === toDefault ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      }
+
+      openModal('💸 টাকা পাঠান', `
+        <div class="field-group">
+          <label class="field-label">কে পাঠাবে (প্রেরক)</label>
+          <select class="select-ctrl" id="sendFromSel">${optsFrom}</select>
+        </div>
+        <div class="field-group">
+          <label class="field-label">কাকে পাঠাবে (প্রাপক)</label>
+          <select class="select-ctrl" id="sendToSel">${optsTo}</select>
+        </div>
+        <div class="field-group">
+          <label class="field-label">টাকার পরিমাণ</label>
+          <input type="number" id="sendAmtInp" class="input-ctrl" value="100" min="1" />
+          <div class="chips-row">
+            ${[10, 20, 50, 100, 200, 500].map(v => `<button class="chip" onclick="document.getElementById('sendAmtInp').value=${v}">${toBn(v)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label">নোট (ঐচ্ছিক)</label>
+          <input type="text" id="sendNoteInp" class="input-ctrl" placeholder="যেমন: ভাড়া / ধার" />
+        </div>
+        <button class="btn btn-green" onclick="confirmSendMoney()">💸 পাঠান</button>
+      `);
+    }
+
+    function confirmSendMoney() {
+      const fromId = Number(document.getElementById('sendFromSel').value);
+      const toId = Number(document.getElementById('sendToSel').value);
+      const amt = Math.round(Number(document.getElementById('sendAmtInp').value));
+      const note = document.getElementById('sendNoteInp').value.trim() || 'টাকা পাঠানো';
+
+      if (fromId === toId) { showToast('⚠️ নিজেকে টাকা পাঠানো যাবে না!'); return; }
+      if (!amt || amt <= 0) { showToast('⚠️ সঠিক পরিমাণ লিখুন'); return; }
+      if (state.players[fromId].money < amt) { showToast('⚠️ প্রেরকের কাছে পর্যাপ্ত টাকা নেই!'); return; }
+
+      transferPlayerToPlayer(fromId, toId, amt, note);
+      closeModal();
+      showToast(`✓ ${state.players[fromId].name} → ${state.players[toId].name} (${fmtMoney(amt)}) পাঠানো হয়েছে!`);
+    }
+
+    /* ============================================================
+       14. DOCK 6: CARD SELL (BANK / OTHER PLAYER) & MORTGAGE
+       ============================================================ */
+    function openSellCardModal(sellerId = state.currentTurn) {
+      let sellerOpts = '';
+      for (let i = 0; i < state.activePlayerCount; i++) {
+        sellerOpts += `<option value="${i}" ${i === sellerId ? 'selected' : ''}>${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+      }
+
+      const owned = SPACES.filter(sp => (sp.type === 'property' || sp.type === 'station' || sp.type === 'utility') && getPropState(sp.id).owner === sellerId);
+
+      const listHtml = owned.length === 0
+        ? `<div class="info-box" style="text-align:center;color:#94a3b8;">${state.players[sellerId].name}-এর বিক্রি করার মতো কোনো কার্ড নেই।</div>`
+        : owned.map(sp => {
+            const ps = getPropState(sp.id);
+            let buyerOpts = '';
+            for (let i = 0; i < state.activePlayerCount; i++) {
+              if (i !== sellerId) buyerOpts += `<option value="${i}">${state.players[i].name} (${fmtMoney(state.players[i].money)})</option>`;
+            }
+            return `
+              <div class="item-card">
+                <div class="item-head">
+                  <div>
+                    <span class="color-swatch" style="background:${sp.color || '#1e3a8a'}"></span>
+                    <b>${sp.name}</b> ${ps.mortgaged ? '<span style="color:#5eead4;font-size:11px;">(বন্ধকী)</span>' : ''}
+                  </div>
+                  <span style="font-size:12px;color:#fde047;">আসল দাম: ${fmtMoney(sp.price)}</span>
+                </div>
+
+                <button class="btn btn-amber" style="padding:7px;font-size:12px;" onclick="sellCardToBank(${sp.id}, ${sellerId})">🏦 ব্যাংকে বিক্রি করুন (আসল দাম ${fmtMoney(sp.price)})</button>
+
+                <div style="display:flex;gap:5px;align-items:center;">
+                  <select class="select-ctrl" id="sellBuyer-${sp.id}" style="padding:6px;font-size:12px;flex:1;">${buyerOpts}</select>
+                  <input type="number" class="input-ctrl" id="sellPrice-${sp.id}" value="${sp.price}" style="width:85px;padding:6px;font-size:12px;" />
+                  <button class="btn btn-green" style="padding:7px 9px;font-size:12px;" onclick="sellCardToPlayer(${sp.id}, ${sellerId})">বিক্রি</button>
+                </div>
+
+                <button class="btn btn-slate" style="padding:6px;font-size:11px;" onclick="toggleMortgage(${sp.id}, ${sellerId})">
+                  ${ps.mortgaged ? `🔓 বন্ধক ছাড়ান (ব্যাংকে ${fmtMoney(Math.round(sp.mortgage * 1.1))} দিন)` : `🔒 ব্যাংকে বন্ধক দিন (+${fmtMoney(sp.mortgage)} পাবেন)`}
+                </button>
+              </div>
+            `;
+          }).join('');
+
+      openModal('🏷️ কার্ড বিক্রি ও বন্ধক', `
+        <div class="field-group">
+          <label class="field-label">কার্ডের মালিক (বিক্রেতা)</label>
+          <select class="select-ctrl" onchange="openSellCardModal(Number(this.value))">${sellerOpts}</select>
+        </div>
+        ${listHtml}
+      `);
+    }
+
+    function sellCardToBank(spaceId, sellerId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner !== sellerId) return;
+      const realPrice = sp.price;
+      if (state.bankBalance < realPrice) { showToast('⚠️ ব্যাংকে পর্যাপ্ত টাকা নেই!'); return; }
+
+      transferBankToPlayer(sellerId, realPrice, `${sp.name} ব্যাংকে বিক্রি`);
+      ps.owner = null;
+      ps.houses = 0;
+      ps.hotels = 0;
+      ps.mortgaged = false;
+      saveState();
+      renderAll();
+      showToast(`✓ "${sp.name}" ব্যাংকে আসল দাম ${fmtMoney(realPrice)}-এ বিক্রি হয়েছে!`);
+      openSellCardModal(sellerId);
+    }
+
+    function sellCardToPlayer(spaceId, sellerId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner !== sellerId) return;
+      const buyerId = Number(document.getElementById(`sellBuyer-${spaceId}`).value);
+      const price = Math.round(Number(document.getElementById(`sellPrice-${spaceId}`).value));
+
+      if (!price || price <= 0) { showToast('⚠️ সঠিক দাম লিখুন'); return; }
+      if (state.players[buyerId].money < price) { showToast(`⚠️ ${state.players[buyerId].name}-এর কাছে পর্যাপ্ত টাকা নেই!`); return; }
+
+      transferPlayerToPlayer(buyerId, sellerId, price, `${sp.name} কার্ড কেনাবেচা`);
+      ps.owner = buyerId;
+      saveState();
+      renderAll();
+      showToast(`✓ "${sp.name}" ${state.players[buyerId].name}-এর কাছে ${fmtMoney(price)}-এ বিক্রি হয়েছে!`);
+      openSellCardModal(sellerId);
+    }
+
+    function toggleMortgage(spaceId, ownerId) {
+      const sp = SPACES[spaceId];
+      const ps = getPropState(spaceId);
+      if (ps.owner !== ownerId) return;
+
+      if (!ps.mortgaged) {
+        ps.houses = 0;
+        ps.hotels = 0;
+        ps.mortgaged = true;
+        transferBankToPlayer(ownerId, sp.mortgage, `${sp.name} বন্ধক`);
+        showToast(`🔒 "${sp.name}" বন্ধক দিয়ে ${fmtMoney(sp.mortgage)} নেওয়া হয়েছে`);
+      } else {
+        const unmortgageCost = Math.round(sp.mortgage * 1.1);
+        if (state.players[ownerId].money < unmortgageCost) { showToast(`⚠️ বন্ধক ছাড়ানোর জন্য ${fmtMoney(unmortgageCost)} প্রয়োজন!`); return; }
+        ps.mortgaged = false;
+        transferPlayerToBank(ownerId, unmortgageCost, `${sp.name} বন্ধক ছাড়ানো`);
+        showToast(`🔓 "${sp.name}"-এর বন্ধক ছাড়ানো হয়েছে`);
+      }
+      saveState();
+      renderAll();
+      openSellCardModal(ownerId);
+    }
+
+    /* ============================================================
+       15. ALL CODE DOWNLOADER (1-CLICK ZIP + INDIVIDUAL + COPY)
+       ============================================================ */
+    const CRC32_TABLE = (() => {
+      const t = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        t[i] = c >>> 0;
+      }
+      return t;
+    })();
+
+    function calcCrc32(bytes) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        c = CRC32_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+      }
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function createZipBlob(fileList) {
+      const enc = new TextEncoder();
+      const localParts = [];
+      const cdParts = [];
+      let offset = 0;
+
+      fileList.forEach(file => {
+        const nameBytes = enc.encode(file.path);
+        const dataBytes = enc.encode(file.content);
+        const crc = calcCrc32(dataBytes);
+
+        // Local File Header (30 bytes)
+        const lh = new ArrayBuffer(30);
+        const lhv = new DataView(lh);
+        lhv.setUint32(0, 0x04034b50, true);
+        lhv.setUint16(4, 20, true);
+        lhv.setUint16(6, 0x0800, true); // UTF-8 flag
+        lhv.setUint16(8, 0, true);      // Store (no compression)
+        lhv.setUint16(10, 0, true);
+        lhv.setUint16(12, 0x5998, true);
+        lhv.setUint32(14, crc, true);
+        lhv.setUint32(18, dataBytes.length, true);
+        lhv.setUint32(22, dataBytes.length, true);
+        lhv.setUint16(26, nameBytes.length, true);
+        lhv.setUint16(28, 0, true);
+
+        localParts.push(new Uint8Array(lh), nameBytes, dataBytes);
+
+        // Central Directory Header (46 bytes)
+        const cd = new ArrayBuffer(46);
+        const cdv = new DataView(cd);
+        cdv.setUint32(0, 0x02014b50, true);
+        cdv.setUint16(4, 20, true);
+        cdv.setUint16(6, 20, true);
+        cdv.setUint16(8, 0x0800, true);
+        cdv.setUint16(10, 0, true);
+        cdv.setUint16(12, 0, true);
+        cdv.setUint16(14, 0x5998, true);
+        cdv.setUint32(16, crc, true);
+        cdv.setUint32(20, dataBytes.length, true);
+        cdv.setUint32(24, dataBytes.length, true);
+        cdv.setUint16(28, nameBytes.length, true);
+        cdv.setUint16(30, 0, true);
+        cdv.setUint16(32, 0, true);
+        cdv.setUint16(34, 0, true);
+        cdv.setUint16(36, 0, true);
+        cdv.setUint32(38, 0, true);
+        cdv.setUint32(42, offset, true);
+
+        cdParts.push(new Uint8Array(cd), nameBytes);
+        offset += 30 + nameBytes.length + dataBytes.length;
+      });
+
+      const cdSize = cdParts.reduce((s, p) => s + p.length, 0);
+
+      // End of Central Directory (22 bytes)
+      const eocd = new ArrayBuffer(22);
+      const ev = new DataView(eocd);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, fileList.length, true);
+      ev.setUint16(10, fileList.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      return new Blob([...localParts, ...cdParts, new Uint8Array(eocd)], { type: 'application/zip' });
+    }
+
+    function getCleanIndexHtml() {
+      const clone = document.documentElement.cloneNode(true);
+      const modal = clone.querySelector('#modalBackdrop');
+      if (modal) modal.classList.remove('open');
+      const modalBody = clone.querySelector('#modalBody');
+      if (modalBody) modalBody.innerHTML = '';
+      const toast = clone.querySelector('#toastBox');
+      if (toast) { toast.classList.remove('show'); toast.textContent = ''; }
+      const hud = clone.querySelector('#playersHud');
+      if (hud) hud.innerHTML = '';
+      clone.querySelectorAll('.space').forEach(el => el.remove());
+      return '<!DOCTYPE html>\n' + clone.outerHTML;
+    }
+
+    function getPackageFiles() {
+      return [
+        {
+          id: 'index',
+          label: 'www/index.html',
+          downloadName: 'index.html',
+          desc: 'সম্পূর্ণ গেম কোড (HTML + CSS + JS, 100% Offline)',
+          path: 'www/index.html',
+          content: getCleanIndexHtml()
+        },
+        {
+          id: 'package',
+          label: 'package.json',
+          downloadName: 'package.json',
+          desc: 'Capacitor Android ডিপেন্ডেন্সি ফাইল',
+          path: 'package.json',
+          content: JSON.stringify({
+            name: 'dhoni-hobar-mojar-khela',
+            version: '1.0.0',
+            description: 'ধনী হবার মজার খেলা - Traditional Bangladeshi Board Game',
+            private: true,
+            scripts: {
+              'cap:add': 'npx cap add android',
+              'cap:sync': 'npx cap sync android'
+            },
+            dependencies: {
+              '@capacitor/android': '^7.0.0',
+              '@capacitor/core': '^7.0.0'
+            },
+            devDependencies: {
+              '@capacitor/cli': '^7.0.0'
+            }
+          }, null, 2) + '\n'
+        },
+        {
+          id: 'capacitor',
+          label: 'capacitor.config.json',
+          downloadName: 'capacitor.config.json',
+          desc: 'Android অ্যাপের নাম ও প্যাকেজ আইডি',
+          path: 'capacitor.config.json',
+          content: JSON.stringify({
+            appId: 'com.bd.dhonihobarmojarkhela',
+            appName: 'ধনী হবার মজার খেলা',
+            webDir: 'www',
+            android: {
+              allowMixedContent: true
+            }
+          }, null, 2) + '\n'
+        },
+        {
+          id: 'workflow',
+          label: '.github/workflows/build-apk.yml',
+          downloadName: 'build-apk.yml',
+          desc: 'GitHub Actions অটোমেটিক APK বিল্ড ফাইল',
+          path: '.github/workflows/build-apk.yml',
+          content: [
+            'name: Build Android APK',
+            '',
+            'on:',
+            '  push:',
+            '    branches: [ main, master ]',
+            '  workflow_dispatch:',
+            '',
+            'jobs:',
+            '  build-apk:',
+            '    runs-on: ubuntu-latest',
+            '',
+            '    steps:',
+            '      - name: Checkout Repository',
+            '        uses: actions/checkout@v4',
+            '',
+            '      - name: Setup Node.js 20',
+            '        uses: actions/setup-node@v4',
+            '        with:',
+            '          node-version: \'20\'',
+            '',
+            '      - name: Setup Java 21',
+            '        uses: actions/setup-java@v4',
+            '        with:',
+            '          distribution: \'temurin\'',
+            '          java-version: \'21\'',
+            '',
+            '      - name: Install Dependencies',
+            '        run: npm install',
+            '',
+            '      - name: Add Android Platform',
+            '        run: |',
+            '          if [ ! -d "android" ]; then',
+            '            npx cap add android',
+            '          fi',
+            '',
+            '      - name: Sync Web Files to Android',
+            '        run: npx cap sync android',
+            '',
+            '      - name: Build Debug APK',
+            '        working-directory: android',
+            '        run: |',
+            '          chmod +x gradlew',
+            '          ./gradlew assembleDebug',
+            '',
+            '      - name: Upload APK for Download',
+            '        uses: actions/upload-artifact@v4',
+            '        with:',
+            '          name: Dhoni-Hobar-Mojar-Khela-APK',
+            '          path: android/app/build/outputs/apk/debug/app-debug.apk',
+            '          retention-days: 30',
+            ''
+          ].join('\n')
+        }
+      ];
+    }
+
+    function triggerDownloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 600);
+    }
+
+    function downloadFullZipPackage() {
+      try {
+        const files = getPackageFiles();
+        files.push({
+          path: 'README.md',
+          content: '# ধনী হবার মজার খেলা (Offline Android APK Package)\n\n1. Upload all files to your GitHub repository.\n2. Open the **Actions** tab and run **Build Android APK**.\n3. Download `Dhoni-Hobar-Mojar-Khela-APK` from Artifacts and install `app-debug.apk`.\n'
+        });
+        const zipBlob = createZipBlob(files);
+        triggerDownloadBlob(zipBlob, 'dhoni-hobar-mojar-khela-github-apk.zip');
+        playTone('coin');
+        showToast('📦 সম্পূর্ণ GitHub APK প্যাকেজ (.zip) ডাউনলোড শুরু হয়েছে!');
+      } catch (e) {
+        showToast('⚠️ ডাউনলোডে সমস্যা হয়েছে, নিচে থেকে আলাদা ফাইল কপি করুন।');
+      }
+    }
+
+    function downloadSinglePackageFile(fileId) {
+      const f = getPackageFiles().find(item => item.id === fileId);
+      if (!f) return;
+      const mime = fileId === 'index' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
+      triggerDownloadBlob(new Blob([f.content], { type: mime }), f.downloadName);
+      playTone('coin');
+      showToast(`📥 ${f.downloadName} ডাউনলোড শুরু হয়েছে!`);
+    }
+
+    function copySinglePackageFile(fileId) {
+      const f = getPackageFiles().find(item => item.id === fileId);
+      if (!f) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(f.content).then(() => {
+          playTone('coin');
+          showToast(`📋 ${f.label} কোড কপি হয়েছে!`);
+        }).catch(() => fallbackCopyCode(f));
+      } else {
+        fallbackCopyCode(f);
+      }
+    }
+
+    function fallbackCopyCode(f) {
+      const box = document.getElementById('codePreviewArea');
+      if (box) {
+        box.value = f.content;
+        box.style.display = 'block';
+        box.focus();
+        box.select();
+        try {
+          document.execCommand('copy');
+          showToast(`📋 ${f.label} কোড কপি হয়েছে!`);
+        } catch (e) {
+          showToast('নিচের বক্স থেকে সিলেক্ট করে কপি করুন');
+        }
+      }
+    }
+
+    function openDownloadPackageModal() {
+      const files = getPackageFiles();
+      const filesHtml = files.map(f => `
+        <div class="item-card">
+          <div class="item-head">
+            <div style="min-width:0;">
+              <div style="font-size:13px;font-weight:800;color:#fde047;word-break:break-all;">📄 ${f.label}</div>
+              <div style="font-size:11px;color:#94a3b8;">${f.desc}</div>
+            </div>
+          </div>
+          <div class="row-btns">
+            <button class="btn btn-blue" style="flex:1;padding:7px;font-size:12px;" onclick="downloadSinglePackageFile('${f.id}')">⬇️ ডাউনলোড</button>
+            <button class="btn btn-slate" style="flex:1;padding:7px;font-size:12px;" onclick="copySinglePackageFile('${f.id}')">📋 কোড কপি</button>
+          </div>
+        </div>
+      `).join('');
+
+      openModal('📥 সব কোড ডাউনলোড (GitHub APK)', `
+        <div class="info-box" style="border-color:#22c55e;text-align:center;">
+          <div style="font-size:13px;font-weight:800;color:#4ade80;margin-bottom:6px;">
+            ✅ 100% Offline • 32-bit ও 64-bit সাপোর্টেড
+          </div>
+          <button class="btn btn-green" style="width:100%;padding:12px;font-size:14px;" onclick="downloadFullZipPackage()">
+            📦 একসাথে সব ফাইল ডাউনলোড (.ZIP)
+          </button>
+          <div style="font-size:11px;color:#cbd5e1;margin-top:6px;">
+            এই ZIP-এ <b>www/index.html</b>, <b>package.json</b>, <b>capacitor.config.json</b> ও <b>build-apk.yml</b> সাজানো অবস্থায় থাকবে।
+          </div>
+        </div>
+
+        <div style="font-size:12px;font-weight:800;color:#cbd5e1;">অথবা আলাদা আলাদা ফাইল ডাউনলোড / কপি করুন:</div>
+        ${filesHtml}
+
+        <textarea id="codePreviewArea" class="code-preview" style="display:none;" readonly></textarea>
+      `);
+    }
+
+    /* ============================================================
+       16. MANUAL STEP MOVE, HISTORY & SETTINGS/RESET
+       ============================================================ */
+    function openManualStepModal() {
+      const p = state.players[state.currentTurn];
+      openModal('👣 ম্যানুয়াল ঘর সরান', `
+        <div class="info-box" style="font-size:12px;color:#cbd5e1;">
+          আসল ছক্কা ব্যবহার করে খেললে, যত উঠেছে তা নিচে ট্যাপ করুন — <b>${p.name}</b>-এর গুটি তত ঘর এগিয়ে যাবে।
+        </div>
+        <div class="chips-row" style="justify-content:center;">
+          ${[2,3,4,5,6,7,8,9,10,11,12].map(n => `<button class="btn btn-amber" style="width:52px;" onclick="closeModal(); movePlayerSteps(${p.id}, ${n});">${toBn(n)}</button>`).join('')}
+        </div>
+      `);
+    }
+
+    function openHistoryModal() {
+      const items = state.history.length === 0
+        ? `<div class="info-box" style="text-align:center;color:#94a3b8;">এখনো কোনো লেনদেন হয়নি।</div>`
+        : state.history.map(h => `
+            <div class="history-item">
+              <span>${h.text}</span>
+              <span style="color:#94a3b8;white-space:nowrap;">${h.time}</span>
+            </div>
+          `).join('');
+      openModal('📜 লেনদেনের তালিকা', items);
+    }
+
+    function openSettingsModal() {
+      openModal('⚙️ সেটিংস ও খেলোয়াড়', `
+        <button class="btn btn-green" onclick="openDownloadPackageModal()">📥 সব কোড ডাউনলোড (ZIP / GitHub APK)</button>
+
+        <div class="field-group">
+          <label class="field-label">কতজন খেলোয়াড় খেলবে?</label>
+          <select class="select-ctrl" id="setPlayerCount">
+            <option value="2" ${state.activePlayerCount===2?'selected':''}>২ জন খেলোয়াড়</option>
+            <option value="3" ${state.activePlayerCount===3?'selected':''}>৩ জন খেলোয়াড়</option>
+            <option value="4" ${state.activePlayerCount===4?'selected':''}>৪ জন খেলোয়াড়</option>
+          </select>
+        </div>
+
+        ${state.players.map((p, i) => `
+          <div class="field-group">
+            <label class="field-label"><span class="p-dot" style="display:inline-block;width:10px;height:10px;background:${p.color};vertical-align:middle;"></span> খেলোয়াড় ${toBn(i+1)}-এর নাম</label>
+            <input type="text" class="input-ctrl" id="setName-${i}" value="${p.name}" />
+          </div>
+        `).join('')}
+
+        <button class="btn btn-blue" onclick="saveSettings()">✓ সেভ করুন</button>
+
+        <hr style="border:none;border-top:1px solid #334155;width:100%;" />
+
+        <button class="btn btn-amber" onclick="newBoardKeepMoney()">🔄 নতুন ম্যাচ (সেভ টাকা থাকবে)</button>
+        <button class="btn btn-red" onclick="confirmFullResetPrompt()">⚠️ সম্পূর্ণ রিসেট (সব মুছবে)</button>
+      `);
+    }
+
+    function saveSettings() {
+      state.activePlayerCount = Number(document.getElementById('setPlayerCount').value);
+      for (let i = 0; i < 4; i++) {
+        const nm = document.getElementById(`setName-${i}`).value.trim();
+        if (nm) state.players[i].name = nm;
+      }
+      if (state.currentTurn >= state.activePlayerCount) state.currentTurn = 0;
+      saveState();
+      renderAll();
+      closeModal();
+      showToast('✓ সেটিংস সেভ করা হয়েছে!');
+    }
+
+    function newBoardKeepMoney() {
+      state.currentTurn = 0;
+      state.hasRolled = false;
+      state.consecutiveDoubles = 0;
+      state.propertyState = {};
+      state.bankBalance = Math.max(state.bankBalance, state.bankSavedCapital);
+      state.players.forEach(p => {
+        p.pos = 0;
+        p.inJail = false;
+        p.jailTurns = 0;
+        p.jailPass = 0;
+        p.money = Math.max(p.money, p.savedCapital);
+      });
+      logHistory('🔄 নতুন ম্যাচ শুরু হয়েছে (স্থায়ী সেভ করা টাকা অক্ষুণ্ণ আছে)');
+      saveState();
+      renderAll();
+      closeModal();
+      showToast('🔄 নতুন ম্যাচ শুরু! আপনার সেভ করা টাকা অক্ষুণ্ণ আছে।');
+    }
+
+    function confirmFullResetPrompt() {
+      openModal('⚠️ সম্পূর্ণ রিসেট করবেন?', `
+        <div class="info-box" style="text-align:center;">
+          এতে সব খেলোয়াড়ের টাকা, ব্যাংক ভল্ট এবং সব কার্ড প্রথম অবস্থায় ফিরে যাবে। আপনি কি নিশ্চিত?
+        </div>
+        <div class="row-btns">
+          <button class="btn btn-slate" style="flex:1;" onclick="closeModal()">না, বাতিল করুন</button>
+          <button class="btn btn-red" style="flex:1;" onclick="doFullReset()">হ্যাঁ, সম্পূর্ণ রিসেট</button>
+        </div>
+      `);
+    }
+
+    function doFullReset() {
+      localStorage.removeItem(STORAGE_KEY);
+      state = createDefaultState();
+      saveState();
+      renderAll();
+      closeModal();
+      showToast('✓ গেম সম্পূর্ণ রিসেট করা হয়েছে');
+    }
+
+    /* ============================================================
+       17. INITIALIZATION
+       ============================================================ */
+    window.onload = function () {
+      buildBoardDOM();
+      renderAll();
+    };
+  </script>
+
+</body></html>
