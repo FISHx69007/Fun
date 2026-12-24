@@ -1,0 +1,8 @@
+{
+  "appId": "com.bd.dhonihobarmojarkhela",
+  "appName": "ধনী হবার মজার খেলা",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  }
+}
